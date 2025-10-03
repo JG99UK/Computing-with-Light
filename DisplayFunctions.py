@@ -7,10 +7,12 @@ Descroption:
 """
 
 import torch
+from torch import nn
 import matplotlib.pyplot as plt
 
 
 def display_field(field: torch.Tensor, caption:str):
+    """This function displays the amplitude of an input field with a caption"""
     plt.figure(figsize=(8, 6))
     plt.imshow(abs(field).detach().cpu().numpy())
     plt.title(caption)
@@ -41,3 +43,10 @@ def display_aberration(aberration: torch.Tensor):
     im = plt.imshow(aberration.cpu().numpy())
     plt.title('Aberration Phase Profile')
     plt.colorbar(im)
+
+def display_parameter_comparison(guess_model: nn.module, real_model:nn.module):
+    for guess_named_param, real_named_param in zip(guess_model.named_parameters(), real_model.named_parameters()):
+        guess_name, guess_param = guess_named_param
+        real_name, real_param = real_named_param
+        if guess_param.requires_grad:
+            print("Parameter:", guess_name, "| Difference to real model", abs(float(guess_param.data) - float(real_param.data)))
