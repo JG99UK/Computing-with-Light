@@ -7,6 +7,7 @@ Descroption:
 """
 
 import torch
+import Functional  
 
 class Gaussian:
     def __init__(self, std):
@@ -21,10 +22,5 @@ class Gaussian:
         R = (X**2 + Y**2)**0.5
         gaus = (1 / (self.std * (2 * torch.pi)**0.5)) * torch.exp(- R**2 / (2 * self.std**2))
         complex_gaus = gaus + 0j
-        norm_complex_gaus = normalise(complex_gaus)
+        norm_complex_gaus = Functional.normalise(complex_gaus)
         return norm_complex_gaus
-
-def normalise(tensor : torch.Tensor):
-    """This function normalises an input tensor"""
-    norm_tensor = tensor / (torch.sum(abs(tensor)**2))**0.5
-    return norm_tensor
