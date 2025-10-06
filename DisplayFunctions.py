@@ -44,7 +44,7 @@ def display_aberration(aberration: torch.Tensor):
     plt.title('Aberration Phase Profile')
     plt.colorbar(im)
 
-def display_parameter_comparison(guess_model: nn.module, real_model:nn.module):
+def display_parameter_comparison(guess_model: nn.Module, real_model:nn.Module):
     for guess_named_param, real_named_param in zip(guess_model.named_parameters(), real_model.named_parameters()):
         guess_name, guess_param = guess_named_param
         real_name, real_param = real_named_param
