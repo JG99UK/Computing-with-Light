@@ -8,6 +8,7 @@ Descroption:
 import torch
 import matplotlib.pyplot as plt
 import math
+import Functional
 
 class ZernikeMode:
     def __init__(self, m, n):
@@ -43,3 +44,66 @@ class FresnelLens:
         x = x + self.shift_x
         y = y + self.shift_y 
         return (self.k * (self.focal_len - (x**2 + y**2 + self.focal_len**2)**0.5)) % (2 * torch.pi)
+
+class PhaseTilt:
+    def __init__(self, k, angle_x, angle_y):
+        self.k = k 
+        self.angle_x = angle_x
+        self.angle_y = angle_y
+    def phase(self, x, y):
+        """This function calculates the phase profile of a phase tilt with wavenumber k
+        and tilt angles angle_x and angle_y"""
+        return (self.k * (x * torch.sin(self.angle_x) + y * torch.sin(self.angle_y))) % (2 * torch.pi)
+    
+
+def gen_random_fresnel_mask(focal_len_range, x_range, y_range, P, PIX_SPACING, K):
+    """
+    This function generates a Fresnel lens phase mask with a random focal length and center
+    position chosen from within the input ranges.
+    focal_len_range : tuple
+        The range of focal lengths the lens can have in m.
+    x_range : tuple
+        The range of x center positions the lens can have in m.
+    y_range : tuple
+        The range of y center positions the lens can have in m.
+    P : int
+        The side length of the grid dimension in pixels
+    PIX_SPACING : float
+        The pixel spacing of the grid in m.
+    K : float
+        The wavenumber of the field in m^-1.
+    
+    return : torch.Tensor
+        A phase mask tensor of shape (1, P, P).
+    """
+    lens_focal_len = (focal_len_range[0] - focal_len_range[1]) * torch.rand(1,1) + focal_len_range[1]
+    lens_center_x_shift = (x_range[0] - x_range[1]) * torch.rand(1,1) + x_range[1]
+    lens_center_y_shift = (y_range[0] - y_range[1]) * torch.rand(1,1) + y_range[1]
+    x, y = Functional.xy_coordinate_grids(P, PIX_SPACING)
+    phase_mask_func = FresnelLens(lens_focal_len, K, lens_center_x_shift, lens_center_y_shift).phase
+    phase_mask = phase_mask_func(x, y).unsqueeze(0)
+    return phase_mask
+
+def gen_random_tilt_mask(angle_x_range, angle_y_range, P, PIX_SPACING, K):
+    """
+    This function generates a linear phase ramp mask with a random tilt angle in both x and y.
+    angle_x_range : tuple
+        The range of tilt angles the phase ramp can have in radians in the x direction.
+    angle_y_range : tuple
+        The range of tilt angles the phase ramp can have in radians in the y direction.
+    P : int
+        The side length of the grid dimension in pixels
+    PIX_SPACING : float
+        The pixel spacing of the grid in m.
+    K : float
+        The wavenumber of the field in m^-1.
+    
+    return : torch.Tensor
+        A phase mask tensor of shape (1, P, P).
+    """
+    angle_x = (angle_x_range[0] - angle_x_range[1]) * torch.rand(1,1) + angle_x_range[1]
+    angle_y = (angle_y_range[0] - angle_y_range[1]) * torch.rand(1,1) + angle_y_range[1]
+    x, y = Functional.xy_coordinate_grids(P, PIX_SPACING)
+    phase_mask_func = PhaseTilt(K, angle_x, angle_y).phase
+    phase_mask = phase_mask_func(x, y).unsqueeze(0)
+    return phase_mask
