@@ -5,7 +5,7 @@ Created on Fri Sep 26 10:42:00 2025
 
 Descroption: 
 """
-
+#%%
 from torch.fft import fft2, ifft2, fftshift, ifftshift
 import torch
 from torch import nn
@@ -63,6 +63,7 @@ class MPLC(nn.Module):
 
         free_space_propagator = torch.exp(1j * self.k_Zs * (self.output_pos - self.axial_pos[-1]))
         phase_tilts_back = (self.As * torch.sin(-self.x_tilt[-1]) + self.Bs * torch.sin(-self.y_tilt[-1])) % (2 * torch.pi)
+        field = fftshift(fft2(ifftshift(field))) # Converts real-space field to k-space field.
         field = free_space_propagator * field # Applys the transfer function of free-space.
         field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
         field = fftshift(ifft2(ifftshift(field))) # Converts k-space field back to
@@ -70,3 +71,5 @@ class MPLC(nn.Module):
 
 
 
+
+# %%
