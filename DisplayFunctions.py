@@ -50,3 +50,27 @@ def display_parameter_comparison(guess_model: nn.Module, real_model:nn.Module):
         real_name, real_param = real_named_param
         if guess_param.requires_grad:
             print("Parameter:", guess_name, "| Difference to real model", abs(float(guess_param.data) - float(real_param.data)))
+
+def display_parameter_evolutions(param_names: list, guess_param_arrays: list, real_param_arrays: list):
+    types = []
+    for name in param_names:
+        type_ = str(name).split(".")[0]
+        if type_ not in types:
+            types.append(type_)
+    figures = [plt.figure(figsize=(8, 6)) for _ in types]
+    print(len(types))
+    for i in range(len(param_names)):
+        guess_params = [parameters[i] for parameters in guess_param_arrays]
+        real_params = [parameters[i] for parameters in real_param_arrays]
+        name = str(param_names[i])
+        type_ = name.split(".")[0]
+        for i in range(len(figures)):
+            if types[i] == type_:
+                plt.figure(figures[i].number)
+        plt.plot(guess_params, label='Guess Model '+ name)
+        plt.plot(real_params, label='Real Model' + name)
+        plt.title("Parameter: "+ type_)
+        plt.xlabel('Epoch')
+        plt.ylabel('Parameter')
+        plt.legend()
+        plt.grid(True)

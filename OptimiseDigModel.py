@@ -19,7 +19,7 @@ import Functional
 
 #%% Functions
 
-def train_model(epochs, in_field, real_model, guess_model, optimizer):
+def train_model(epochs, in_field, real_model, guess_model, optimizer, n=20):
     """
     This function trains the guess model to match the output of the real model over a number of epochs.
     epochs : int
@@ -32,27 +32,44 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer):
         The guess MPLC model with parameters to be optimised.
     optimizer : torch.optim
         The optimizer used to update the parameters of the guess model.
+    n : int, optional
+        The number of epochs to check for early stopping. The default is 10.
     
-    return : list
-        A list of loss values recorded at each epoch.
+    return : list, list, list, list
+        loss_values : list
+            A list of loss values recorded at each epoch.
+        guess_parameters : list
+            A list of the parameters of the guess model at each epoch.
+        real_parameters : list
+            A list of the parameters of the real model at each epoch.
     """
     epoch_counts = []
     loss_values = []
+    guess_parameters = []
+    real_parameters = []
+    param_names = [name for name, param in guess_model.named_parameters()]
     guess_model.train()
 
     for epoch in range(epochs):
         guess_out = guess_model(in_field)
         real_out = real_model(in_field)
         loss = LossFunctions.loss_fn(real_out, guess_out)
+        float_loss = float(loss.detach().cpu())
         optimizer.zero_grad()
         loss.backward()
         optimizer.step() 
         epoch_counts.append(epoch)
-        loss_values.append(loss.detach().cpu().numpy())
+        guess_parameters.append([param[1].detach().cpu().numpy() for param in guess_model.named_parameters()])
+        real_parameters.append([param[1].detach().cpu().numpy() for param in real_model.named_parameters()])
+        loss_values.append(float_loss)
+        # Early stopping if loss has not decreased in the last n epochs
+        if epoch > n and True not in [float_loss < loss_values[i] for i in range(epoch - n, epoch)]:
+            print(f"Early stopping at epoch {epoch} with loss {loss}")
+            break
         if epoch % 10 == 0:
             print(f"Epoch: {epoch} | Train Loss: {loss}")
     print(f"Final Train Loss: {loss}\n")
-    return loss_values
+    return loss_values, guess_parameters, real_parameters, param_names
 
 #%% Main Code
 
@@ -60,13 +77,13 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer):
 um = 1e-6
 
 # HYPERPARAMETERS
-P = 500                                               # Number of pixels on a side of a square MPLC plane.
-PIX_SPACING = 5 * um                                  # Pixel spacing (m). if PIX_SPACING = 5um and P = 500, the total grid size is 2500um x 2500um.
-NUM_PLANES = 1                                        # Number of planes in the MPLC.
-EPOCHS = 100                                        # Number of EPOCHS.
-K = 1e7                                               # Wavenumber of input light (m^-1).
-OUTPUT_POS = 0.1                                     # Position in meters of output plane of model
-NUM_MASKS = 100                                    # The number of phase masks on each plane used to train the model.
+P = 200                                               # Number of pixels on a side of a square MPLC plane.
+PIX_SPACING = 10.8 * um                               # Pixel spacing (m). if PIX_SPACING = 5um and P = 500, the total grid size is 2500um x 2500um.
+NUM_PLANES = 4                                        # Number of planes in the MPLC.
+EPOCHS = 1000                                          # Number of EPOCHS.
+K = 9926043                                           # Wavenumber of input light (m^-1).
+OUTPUT_POS = 0.132                                    # Position in meters of output plane of model
+NUM_MASKS = 20                                       # The number of phase masks on each plane used to train the model.
 Z_CONST = 1e7                                         # The number that the zernike modes are multiplied by when producing aberrations to make them a noticable effect.
 lr_xy, lr_z, lr_ab = 0.0001, 0.0001, 0.01 #on the order of the minimum loss.
 x_range = y_range = (-375*um, 375*um)
@@ -89,7 +106,7 @@ torch.manual_seed(100)
 real_tilt_x, real_tilt_y, real_axial, real_a_1, real_a_2 = ([] for i in range(5))
 guess_tilt_x, guess_tilt_y, guess_axial, guess_a_1, guess_a_2 = ([] for i in range(5))
 for i in range(NUM_PLANES):
-    real_axial_pos =  (OUTPUT_POS - OUTPUT_POS / 10) / NUM_PLANES * (i + 1)
+    real_axial_pos =  OUTPUT_POS / NUM_PLANES * i +  (OUTPUT_POS / NUM_PLANES) / 2
     real_tilt_x.append(torch.tensor([real_tilts]).to(device))
     real_tilt_y.append(torch.tensor([real_tilts]).to(device))
     real_axial.append(torch.tensor([real_axial_pos]).to(device))
@@ -146,19 +163,20 @@ optimizer = torch.optim.Adam([
 ])
 
 # Display initial fields and phase masks
+DisplayFunctions.display_ten_phase_masks(phase_masks_list[0])
 DisplayFunctions.display_field(in_field, "Input Field")
 DisplayFunctions.display_field(real_model(in_field)[1], "Output of Real Model")
 DisplayFunctions.display_field(guess_model(in_field)[1], "Output of Initial Guess Model")
-DisplayFunctions.display_ten_phase_masks(phase_masks_list[0])
 
 # Over a number of epochs, train the guess model to match the real model.
 start = time.perf_counter()
-loss_values = train_model(EPOCHS, in_field, real_model, guess_model, optimizer)       
+loss_values, guess_param_arrays, real_param_arrays, names = train_model(EPOCHS, in_field, real_model, guess_model, optimizer)     
 stop = time.perf_counter()
 print("Training took:", stop - start, "seconds\n")
 
 # Display final results
-DisplayFunctions.display_parameter_comparison(guess_model, real_model)
 DisplayFunctions.display_field(guess_model(in_field)[1], "Output of Trained Guess Model")
+DisplayFunctions.display_parameter_evolutions(names, guess_param_arrays, real_param_arrays)
+DisplayFunctions.display_parameter_comparison(guess_model, real_model)
 DisplayFunctions.display_loss_curve(loss_values)
 plt.show()
