@@ -8,6 +8,9 @@ Descroption:
 
 import torch
 
-def loss_fn(output: torch.Tensor, target : torch.Tensor) -> torch.tensor:
+def intensity_loss(output: torch.Tensor, target : torch.Tensor) -> torch.tensor:
     """Sums the difference between the intensity of corresponding pixels in the two outputs"""
     return torch.sum(abs(abs(target)**2 - abs(output)**2))
+
+def noise_intensity_loss(output: torch.Tensor, target : torch.Tensor, noise : torch.Tensor):
+    return torch.sum(abs(abs(abs(target)**2 + noise) - abs(output)**2))

@@ -11,10 +11,11 @@ from torch import nn
 import matplotlib.pyplot as plt
 
 
-def display_field(field: torch.Tensor, caption:str):
-    """This function displays the amplitude of an input field with a caption"""
+def display_tensor(tensor: torch.Tensor, caption:str):
+    """This function displays a tensor with a caption"""
     plt.figure(figsize=(8, 6))
-    plt.imshow(abs(field).detach().cpu().numpy())
+    im = plt.imshow(tensor.detach().cpu().numpy())
+    plt.colorbar(im)
     plt.title(caption)
 
 def display_ten_phase_masks(phase_masks: torch.Tensor):

@@ -11,7 +11,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import time
 import DigModels
-import PhaseMasks
+import Masks
 import LossFunctions
 import DisplayFunctions
 import InputFields
@@ -19,7 +19,7 @@ import Functional
 
 #%% Functions
 
-def train_model(epochs, in_field, real_model, guess_model, optimizer, n=100):
+def train_model(epochs, in_field, real_model, guess_model, optimizer, noise, n=1000):
     """
     This function trains the guess model to match the output of the real model over a number of epochs.
     epochs : int
@@ -32,6 +32,8 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, n=100):
         The guess MPLC model with parameters to be optimised.
     optimizer : torch.optim
         The optimizer used to update the parameters of the guess model.
+    noise : torch.Tensor
+        A tensor containing elements randomly selected from a normal distribution.
     n : int, optional
         The number of epochs to check for early stopping. The default is 10.
     
@@ -49,15 +51,14 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, n=100):
     real_parameters = []
     param_names = [name for name, param in guess_model.named_parameters()]
     guess_model.train()
-
     for epoch in range(epochs):
         guess_out = guess_model(in_field)
         real_out = real_model(in_field)
-        loss = LossFunctions.loss_fn(real_out, guess_out)
+        loss = LossFunctions.noise_intensity_loss(real_out, guess_out, noise)
         float_loss = float(loss.detach().cpu())
         optimizer.zero_grad()
         loss.backward()
-        optimizer.step() 
+        optimizer.step()
         epoch_counts.append(epoch)
         guess_parameters.append([param[1].detach().cpu().numpy() for param in guess_model.named_parameters()])
         real_parameters.append([param[1].detach().cpu().numpy() for param in real_model.named_parameters()])
@@ -85,15 +86,16 @@ K = 9926043                                           # Wavenumber of input ligh
 OUTPUT_POS = 0.132                                    # Position in meters of output plane of model
 NUM_MASKS = 50                                        # The number of phase masks on each plane used to train the model.
 Z_CONST = 1e7                                         # The number that the zernike modes are multiplied by when producing aberrations to make them a noticable effect.
-lr_xy, lr_z, lr_ab = 0.0000, 0.0001, 0.00 #on the order of the minimum loss.
+lr_xy, lr_z, lr_ab = 0.0003, 0.0001, 0.005
 x_range = y_range = (-375*um, 375*um)
 focal_len_range = (0.15, 0.25)
-tilt_error = (Functional.shift_to_tilt_angle(-0.000, K, P, PIX_SPACING), Functional.shift_to_tilt_angle(0.000, K, P, PIX_SPACING))
+tilt_error = (Functional.shift_to_tilt_angle(-0.0001, K, P, PIX_SPACING), Functional.shift_to_tilt_angle(0.0001, K, P, PIX_SPACING))
 axial_error = (-0.001, 0.001)
-ab_error = (-0., 0.)
+ab_error = (-0.5, 0.5)
 real_tilts = 0.0
 real_abs = 0.5
 gauss_std = 250 * um
+noise_std = 0.00001
 
 #check to see if a GPU is availiable to use, if not a CPU is used
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -124,10 +126,9 @@ phase_masks_list = []
 for i in range(NUM_PLANES):
     phase_masks = torch.empty(0, P, P)
     for i in range(NUM_MASKS):
-        phase_mask = PhaseMasks.gen_random_fresnel_mask(focal_len_range, x_range, y_range, P, PIX_SPACING, K)
+        phase_mask = Masks.gen_random_fresnel_mask(focal_len_range, x_range, y_range, P, PIX_SPACING, K)
         phase_masks = torch.cat((phase_masks, phase_mask), dim=0)
-    phase_masks = phase_masks.to(device)
-    phase_masks_list.append(phase_masks)
+    phase_masks_list.append(phase_masks.to(device))
 
 x, y = Functional.xy_coordinate_grids(P, PIX_SPACING)
 kx, ky = Functional.kxky_coordinate_grids(P, PIX_SPACING)
@@ -136,9 +137,14 @@ kx, ky = Functional.kxky_coordinate_grids(P, PIX_SPACING)
 gauss = InputFields.Gaussian(gauss_std)
 in_field = gauss.gaussian(x, y).to(device)
 
+# Generate noise masks for the real model output.
+noise_masks_list = []
+noise = Masks.RandomNoise(noise_std, (P, P))
+noise = noise.gen_mask().to(device)
+
 # Generate two zernike modes for representing aberrations.
-z_1 = PhaseMasks.ZernikeMode(2, 2)
-z_2 = PhaseMasks.ZernikeMode(-2, 2)
+z_1 = Masks.ZernikeMode(2, 2)
+z_2 = Masks.ZernikeMode(-2, 2)
 z_1 = z_1.phase(x, y).to(device) 
 z_2 = z_2.phase(x, y).to(device) 
 
@@ -161,18 +167,18 @@ optimizer = torch.optim.Adam([
 
 # Display initial fields and phase masks
 DisplayFunctions.display_ten_phase_masks(phase_masks_list[0])
-DisplayFunctions.display_field(in_field, "Input Field")
-DisplayFunctions.display_field(guess_model(in_field)[1], "Output of Initial Guess Model")
-DisplayFunctions.display_field(real_model(in_field)[1], "Output of Real Model")
+DisplayFunctions.display_tensor(abs(in_field)**2, "Input Field Intensity")
+DisplayFunctions.display_tensor(abs(guess_model(in_field)[0])**2, "Output of Initial Guess Model Intensity")
+DisplayFunctions.display_tensor(abs(real_model(in_field)[0])**2 + noise, "Output of Real Model Intensity")
 
 # Over a number of epochs, train the guess model to match the real model.
 start = time.perf_counter()
-loss_values, guess_param_arrays, real_param_arrays, names = train_model(EPOCHS, in_field, real_model, guess_model, optimizer)     
+loss_values, guess_param_arrays, real_param_arrays, names = train_model(EPOCHS, in_field, real_model, guess_model, optimizer, noise)     
 stop = time.perf_counter()
 print("Training took:", stop - start, "seconds\n")
 
 # Display final results
-DisplayFunctions.display_field(guess_model(in_field)[1], "Output of Trained Guess Model")
+DisplayFunctions.display_tensor(abs(guess_model(in_field)[0])**2, "Output of Trained Guess Model Intensity")
 DisplayFunctions.display_parameter_evolutions(names, guess_param_arrays, real_param_arrays)
 DisplayFunctions.display_parameter_comparison(guess_model, real_model)
 DisplayFunctions.display_loss_curve(loss_values)

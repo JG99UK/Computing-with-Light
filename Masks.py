@@ -6,7 +6,6 @@ Created on Fri Sep 26 10:42:00 2025
 Descroption: 
 """
 import torch
-import matplotlib.pyplot as plt
 import math
 import Functional
 
@@ -55,6 +54,14 @@ class PhaseTilt:
         and tilt angles angle_x and angle_y"""
         return (self.k * (x * torch.sin(self.angle_x) + y * torch.sin(self.angle_y))) % (2 * torch.pi)
     
+class RandomNoise:
+    def __init__(self, std, shape):
+        self.std = std
+        self.shape = shape
+    def gen_mask(self):
+        means = torch.zeros(self.shape)
+        stds = torch.ones(self.shape) * self.std
+        return torch.normal(means, stds)
 
 def gen_random_fresnel_mask(focal_len_range, x_range, y_range, P, PIX_SPACING, K):
     """
