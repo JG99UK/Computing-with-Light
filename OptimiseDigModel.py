@@ -19,7 +19,7 @@ import Functional
 
 #%% Functions
 
-def train_model(epochs, in_field, real_model, guess_model, optimizer, n=20):
+def train_model(epochs, in_field, real_model, guess_model, optimizer, n=100):
     """
     This function trains the guess model to match the output of the real model over a number of epochs.
     epochs : int
@@ -80,17 +80,17 @@ um = 1e-6
 P = 200                                               # Number of pixels on a side of a square MPLC plane.
 PIX_SPACING = 10.8 * um                               # Pixel spacing (m). if PIX_SPACING = 5um and P = 500, the total grid size is 2500um x 2500um.
 NUM_PLANES = 4                                        # Number of planes in the MPLC.
-EPOCHS = 1000                                          # Number of EPOCHS.
+EPOCHS = 1000                                         # Number of EPOCHS.
 K = 9926043                                           # Wavenumber of input light (m^-1).
 OUTPUT_POS = 0.132                                    # Position in meters of output plane of model
-NUM_MASKS = 20                                       # The number of phase masks on each plane used to train the model.
+NUM_MASKS = 50                                        # The number of phase masks on each plane used to train the model.
 Z_CONST = 1e7                                         # The number that the zernike modes are multiplied by when producing aberrations to make them a noticable effect.
-lr_xy, lr_z, lr_ab = 0.0001, 0.0001, 0.01 #on the order of the minimum loss.
+lr_xy, lr_z, lr_ab = 0.0000, 0.0001, 0.00 #on the order of the minimum loss.
 x_range = y_range = (-375*um, 375*um)
 focal_len_range = (0.15, 0.25)
-tilt_error = (Functional.shift_to_tilt_angle(-0.0001, K, P, PIX_SPACING), Functional.shift_to_tilt_angle(0.0001, K, P, PIX_SPACING))
+tilt_error = (Functional.shift_to_tilt_angle(-0.000, K, P, PIX_SPACING), Functional.shift_to_tilt_angle(0.000, K, P, PIX_SPACING))
 axial_error = (-0.001, 0.001)
-ab_error = (-0.5, 0.5)
+ab_error = (-0., 0.)
 real_tilts = 0.0
 real_abs = 0.5
 gauss_std = 250 * um
@@ -103,10 +103,10 @@ print(f"Using device: {device}")
 torch.manual_seed(100)
 
 # Generate both sets of model parameters.
-real_tilt_x, real_tilt_y, real_axial, real_a_1, real_a_2 = ([] for i in range(5))
-guess_tilt_x, guess_tilt_y, guess_axial, guess_a_1, guess_a_2 = ([] for i in range(5))
-for i in range(NUM_PLANES):
-    real_axial_pos =  OUTPUT_POS / NUM_PLANES * i +  (OUTPUT_POS / NUM_PLANES) / 2
+real_tilt_x, real_tilt_y, real_axial, real_a_1, real_a_2 = ([] for _ in range(5))
+guess_tilt_x, guess_tilt_y, guess_axial, guess_a_1, guess_a_2 = ([] for _ in range(5))
+for i in range(NUM_PLANES + 1):
+    real_axial_pos =  OUTPUT_POS / NUM_PLANES * i +  (OUTPUT_POS / NUM_PLANES)
     real_tilt_x.append(torch.tensor([real_tilts]).to(device))
     real_tilt_y.append(torch.tensor([real_tilts]).to(device))
     real_axial.append(torch.tensor([real_axial_pos]).to(device))
@@ -115,14 +115,11 @@ for i in range(NUM_PLANES):
     guess_tilt_x.append(torch.tensor([real_tilts + (tilt_error[0] - tilt_error[1]) * torch.rand(1,1) + tilt_error[1]]).to(device))
     guess_tilt_y.append(torch.tensor([real_tilts + (tilt_error[0] - tilt_error[1]) * torch.rand(1,1) + tilt_error[1]]).to(device))
     guess_axial.append(torch.tensor([real_axial_pos + (axial_error[0] - axial_error[1]) * torch.rand(1,1) + axial_error[1]]).to(device))
-    guess_a_1.append(torch.tensor([real_abs + (ab_error[0] - ab_error[1]) * torch.rand(1,1) + ab_error[1]]).to(device))
-    guess_a_2.append(torch.tensor([real_abs + (ab_error[0] - ab_error[1]) * torch.rand(1,1) + ab_error[1]]).to(device))
+    if i != NUM_PLANES:  # No aberration on output plane
+        guess_a_1.append(torch.tensor([real_abs + (ab_error[0] - ab_error[1]) * torch.rand(1,1) + ab_error[1]]).to(device))
+        guess_a_2.append(torch.tensor([real_abs + (ab_error[0] - ab_error[1]) * torch.rand(1,1) + ab_error[1]]).to(device))
 
-print("Names of Parameters being Optimised: x_tilt, y_tilt, axial_pos, a_1, a_2")
-print("Real Model Parameters:", real_tilt_x, real_tilt_y, real_axial, real_a_1, real_a_2)
-print("Initial Guess Model Parameters:", guess_tilt_x, guess_tilt_y, guess_axial, guess_a_1, guess_a_2)
-
-# Generate set of phase masks for each plane.
+# Generate set of phase masks for each plane before the output plane.
 phase_masks_list = []
 for i in range(NUM_PLANES):
     phase_masks = torch.empty(0, P, P)
@@ -165,8 +162,8 @@ optimizer = torch.optim.Adam([
 # Display initial fields and phase masks
 DisplayFunctions.display_ten_phase_masks(phase_masks_list[0])
 DisplayFunctions.display_field(in_field, "Input Field")
-DisplayFunctions.display_field(real_model(in_field)[1], "Output of Real Model")
 DisplayFunctions.display_field(guess_model(in_field)[1], "Output of Initial Guess Model")
+DisplayFunctions.display_field(real_model(in_field)[1], "Output of Real Model")
 
 # Over a number of epochs, train the guess model to match the real model.
 start = time.perf_counter()

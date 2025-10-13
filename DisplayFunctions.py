@@ -58,7 +58,6 @@ def display_parameter_evolutions(param_names: list, guess_param_arrays: list, re
         if type_ not in types:
             types.append(type_)
     figures = [plt.figure(figsize=(8, 6)) for _ in types]
-    print(len(types))
     for i in range(len(param_names)):
         guess_params = [parameters[i] for parameters in guess_param_arrays]
         real_params = [parameters[i] for parameters in real_param_arrays]

@@ -5,7 +5,6 @@ Created on Fri Sep 26 10:42:00 2025
 
 Descroption: 
 """
-#%%
 from torch.fft import fft2, ifft2, fftshift, ifftshift
 import torch
 from torch import nn
@@ -38,38 +37,23 @@ class MPLC(nn.Module):
     def forward(self, field: torch.Tensor) -> torch.Tensor:
         """Forward propagates an input field through free space, through a laterally and axially
         displaced phase mask with an aberation and then through free space to an output plane."""
-        free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[0]))
-        aberration = ((self.a_1[0] * self.Z_1 + self.a_2[0] * self.Z_2) * self.z_const) % (2 * torch.pi)
-        phase_tilts = (self.As * torch.sin(self.x_tilt[0]) + self.Bs * torch.sin(self.y_tilt[0])) % (2 * torch.pi)
-
-        field = fftshift(fft2(ifftshift(field))) # Converts real-space field to k-space field.
-        field = free_space_propagator * field  # Applys the transfer function of free-space.
-        field = torch.exp(1j * phase_tilts) * field  # Apply phase tilt due to any lateral mislignment
-        field = fftshift(ifft2(ifftshift(field))) # Converts k-space field back to real-space.
-        field = torch.exp(1j * (self.phase_masks[0] + aberration)) * field # Apply phase mask and aberration
-
-        for i in range(1, self.num_planes):
-            free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[i] - self.axial_pos[i-1]))
-            aberration = ((self.a_1[i] * self.Z_1 + self.a_2[i] * self.Z_2) * self.z_const) % (2 * torch.pi)
+        for i in range(0, self.num_planes + 1): # +1 for the output plane
             phase_tilts = (self.As * torch.sin(self.x_tilt[i]) + self.Bs * torch.sin(self.y_tilt[i])) % (2 * torch.pi)
-            phase_tilts_back = (self.As * torch.sin(-self.x_tilt[i-1]) + self.Bs * torch.sin(-self.y_tilt[i-1])) % (2 * torch.pi)
-
             field = fftshift(fft2(ifftshift(field))) # Converts real-space field to k-space field.
-            field = free_space_propagator * field  # Applys the transfer function of free-space.
-            field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
+            # Assume the input plane is at x,y,z = 0,0,0
+            if i == 0:
+                free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[0]))
+                field = free_space_propagator * field  # Applys the transfer function of free-space.
+            else:
+                free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[i] - self.axial_pos[i-1]))
+                phase_tilts_back = (self.As * torch.sin(-self.x_tilt[i-1]) + self.Bs * torch.sin(-self.y_tilt[i-1])) % (2 * torch.pi)
+                field = free_space_propagator * field  # Applys the transfer function of free-space.
+                field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
+                
             field = torch.exp(1j * phase_tilts) * field  # Apply phase tilt due to any lateral mislignment
             field = fftshift(ifft2(ifftshift(field))) # Converts k-space field back to real-space.
-            field = torch.exp(1j * (self.phase_masks[i] + aberration)) * field # Apply phase mask and aberration
-
-        free_space_propagator = torch.exp(1j * self.k_Zs * (self.output_pos - self.axial_pos[-1]))
-        phase_tilts_back = (self.As * torch.sin(-self.x_tilt[-1]) + self.Bs * torch.sin(-self.y_tilt[-1])) % (2 * torch.pi)
-        field = fftshift(fft2(ifftshift(field))) # Converts real-space field to k-space field.
-        field = free_space_propagator * field # Applys the transfer function of free-space.
-        field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
-        field = fftshift(ifft2(ifftshift(field))) # Converts k-space field back to
+            # Last plane is the output plane so does not have a phase mask.
+            if i != self.num_planes:
+                aberration = ((self.a_1[i] * self.Z_1 + self.a_2[i] * self.Z_2) * self.z_const) % (2 * torch.pi)
+                field = torch.exp(1j * (self.phase_masks[i] + aberration)) * field # Apply phase mask and aberration
         return field
-
-
-
-
-# %%
