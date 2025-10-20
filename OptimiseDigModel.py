@@ -12,139 +12,11 @@ import matplotlib.pyplot as plt
 import time
 import DigModels
 import Masks
-import LossFunctions
+import Training
 import DisplayFunctions
 import InputFields
 import Functional
-from torch import nn
 from PIL import Image
-
-
-def train_model(epochs, in_field, real_model, guess_model, optimizer, noise, n=10):
-    """
-    This function trains the guess model to match the output of the real model over a number of epochs.
-    epochs : int
-        The number of epochs to train the model for.
-    in_field : torch.Tensor
-        The input field to be propagated through both models.
-    real_model : DigModels.MPLC
-        The real MPLC model with known parameters.
-    guess_model : DigModels.MPLC
-        The guess MPLC model with parameters to be optimised.
-    optimizer : torch.optim
-        The optimizer used to update the parameters of the guess model.
-    noise : torch.Tensor
-        A tensor containing elements randomly selected from a normal distribution.
-    n : int, optional
-        The number of epochs to check for early stopping. The default is 10.
-    
-    return : list, list, list, list
-        loss_values : list
-            A list of loss values recorded at each epoch.
-        guess_parameters : list
-            A list of the parameters of the guess model at each epoch.
-        real_parameters : list
-            A list of the parameters of the real model at each epoch.
-    """
-    epoch_counts = []
-    loss_values = []
-    guess_parameters = []
-    real_parameters = []
-    param_names = [name for name, param in guess_model.named_parameters()]
-    guess_model.train()
-    for epoch in range(epochs):
-        guess_out = guess_model(in_field)
-        real_out = real_model(in_field)
-        loss = LossFunctions.noise_intensity_loss(real_out, guess_out, noise)
-        float_loss = float(loss.detach().cpu())
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-        epoch_counts.append(epoch)
-        guess_parameters.append([param.detach().cpu().numpy() for param in guess_model.parameters()])
-        real_parameters.append([param.detach().cpu().numpy() for param in real_model.parameters()])
-        loss_values.append(float_loss)
-        # Early stopping if loss has not decreased in the last n epochs
-        if epoch > n and True not in [float_loss < loss_values[i] for i in range(epoch - n, epoch)]:
-            print(f"Early stopping at epoch {epoch} with loss {loss}")
-            break
-        if epoch % 10 == 0:
-            print(f"Epoch: {epoch} | Train Loss: {loss}")
-    print(f"Final Train Loss: {loss}\n")
-    return loss_values, guess_parameters, real_parameters, param_names
-
-def train_phase_masks(epochs, in_field, model, target, optimizer, n=10):
-    """
-    This function trains the guess model to match the output of the real model over a number of epochs.
-    epochs : int
-        The number of epochs to train the model for.
-    in_field : torch.Tensor
-        The input field to be propagated through both models.
-    real_model : DigModels.MPLC
-        The real MPLC model with known parameters.
-    guess_model : DigModels.MPLC
-        The guess MPLC model with parameters to be optimised.
-    optimizer : torch.optim
-        The optimizer used to update the parameters of the guess model.
-    n : int, optional
-        The number of epochs to check for early stopping. The default is 10.
-    
-    return : list, list, list, list
-        loss_values : list
-            A list of loss values recorded at each epoch.
-        guess_parameters : list
-            A list of the parameters of the guess model at each epoch.
-        real_parameters : list
-            A list of the parameters of the real model at each epoch.
-    """
-    epoch_counts = []
-    loss_values = []
-    model.train()
-    for epoch in range(epochs):
-        guess_out = model(in_field)
-        loss = LossFunctions.intensity_loss(target, guess_out)
-        float_loss = float(loss.detach().cpu())
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-        epoch_counts.append(epoch)
-        loss_values.append(float_loss)
-        # Early stopping if loss has not decreased in the last n epochs
-        if epoch > n and True not in [float_loss < loss_values[i] for i in range(epoch - n, epoch)]:
-            print(f"Early stopping at epoch {epoch} with loss {loss}")
-            break
-        if epoch % 10 == 0:
-            print(f"Epoch: {epoch} | Train Loss: {loss}")
-    print(f"Final Train Loss: {loss}\n")
-    return loss_values
-
-def transfer_physical_params(recieve_model, transfer_model):
-    """Transfer the models learned physical parameters to the phase mask learning model."""
-    device = next(transfer_model.parameters()).device
-    a_1s = torch.empty(0).to(device)
-    a_2s = torch.empty(0).to(device)
-    axial_poses = torch.empty(0).to(device)
-    x_tilts = torch.empty(0).to(device)
-    y_tilts = torch.empty(0).to(device)
-    for name, param in transfer_model.named_parameters():
-        if "a_1" in name:
-            a_1s = torch.cat((a_1s, param.detach()), dim=0)
-        elif "a_2" in name:
-            a_2s = torch.cat((a_2s, param.detach()), dim=0)
-        elif "axial_pos" in name:
-            axial_poses = torch.cat((axial_poses, param.detach()), dim=0)
-        elif "x_tilt" in name:
-            x_tilts = torch.cat((x_tilts, param.detach()), dim=0)
-        elif "y_tilt" in name:
-            y_tilts = torch.cat((y_tilts, param.detach()), dim=0)
-        else:
-            print("This code shouldnt execute")
-
-    recieve_model.a_1 = a_1s
-    recieve_model.a_2 = a_2s
-    recieve_model.axial_pos = axial_poses
-    recieve_model.x_tilt = x_tilts
-    recieve_model.y_tilt = y_tilts
 
 #check to see if a GPU is availiable to use, if not a CPU is used
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -198,7 +70,7 @@ for i in range(num_planes + 1): # +1 for output plane
 real_tilt_x, real_tilt_y, real_axial, real_a_1, real_a_2 = real_tilt_x.to(device), real_tilt_y.to(device), real_axial.to(device), real_a_1.to(device), real_a_2.to(device)
 guess_tilt_x, guess_tilt_y, guess_axial, guess_a_1, guess_a_2 = guess_tilt_x.to(device), guess_tilt_y.to(device), guess_axial.to(device), guess_a_1.to(device), guess_a_2.to(device)
 
-# Generate set of phase masks for each plane appart from the output plane.
+# Generate set of physical parameter training phase masks for each plane appart from the output plane.
 phase_masks_list = Masks.gen_fresnel_mask_sets(num_planes, num_masks, focal_len_range, x_range, y_range, P, pix_spacing, K)
 phase_masks_list = phase_masks_list.to(device)
 
@@ -236,7 +108,6 @@ optimizer = torch.optim.Adam([
     {'params': guess_model.a_1, 'lr': lr_ab},
     {'params': guess_model.a_2, 'lr': lr_ab}
 ])
-
 # Generate a starting random phase mask for each plane used in the phase mask learner
 rand_phase_masks_list = torch.empty(0, P, P)
 for i in range(num_planes):
@@ -258,7 +129,7 @@ target = Functional.normalise(lightning)
 # Train the phase masks to get a target output for the initial guess mask positions and abberations.
 DisplayFunctions.display_tensor(target, "Target Output")
 start = time.perf_counter()
-loss_values = train_phase_masks(phase_mask_epochs, in_field, phase_mask_model, target, phase_mask_optimizer, early_stopping)     
+loss_values = Training.train_phase_masks(phase_mask_epochs, in_field, phase_mask_model, target, phase_mask_optimizer, early_stopping)     
 stop = time.perf_counter()
 print("Training took:", stop - start, "seconds\n")
 DisplayFunctions.display_tensor(abs(phase_mask_model(in_field))**2, "Digital Model Output")
@@ -279,7 +150,7 @@ DisplayFunctions.display_tensor(abs(real_model(in_field)[0])**2 + noise, "Output
 
 # Over a number of epochs, train the guess model to match the real model.
 start = time.perf_counter()
-loss_values, guess_param_arrays, real_param_arrays, names = train_model(EPOCHS, in_field, real_model, guess_model, optimizer, noise, early_stopping)     
+loss_values, guess_param_arrays, real_param_arrays, names = Training.train_model(EPOCHS, in_field, real_model, guess_model, optimizer, noise, early_stopping)     
 stop = time.perf_counter()
 print("Training took:", stop - start, "seconds\n")
 
@@ -290,12 +161,12 @@ DisplayFunctions.display_parameter_comparison(guess_model, real_model)
 DisplayFunctions.display_loss_curve(loss_values)
 
 # Transfer the models learned physical parameters to the phase mask learning model.
-transfer_physical_params(phase_mask_model, guess_model)
+DigModels.transfer_physical_params(phase_mask_model, guess_model)
 
 # Train the phase masks to get a target output for the initial guess mask positions and abberations.
 DisplayFunctions.display_tensor(target, "Target Output")
 start = time.perf_counter()
-loss_values = train_phase_masks(phase_mask_epochs, in_field, phase_mask_model, target, phase_mask_optimizer, early_stopping)     
+loss_values = Training.train_phase_masks(phase_mask_epochs, in_field, phase_mask_model, target, phase_mask_optimizer, early_stopping)     
 stop = time.perf_counter()
 print("Training took:", stop - start, "seconds\n")
 DisplayFunctions.display_tensor(abs(phase_mask_model(in_field))**2, "Digital Model Output (with correct physical parameters)")

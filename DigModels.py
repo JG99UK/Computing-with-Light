@@ -106,3 +106,31 @@ class MPLC(nn.Module):
                 aberration = ((self.a_1[i] * self.Z_1 + self.a_2[i] * self.Z_2) * self.z_const) % (2 * torch.pi)
                 field = torch.exp(1j * (self.phase_masks[i] + aberration)) * field # Apply phase mask and aberration
         return field
+    
+def transfer_physical_params(recieve_model, transfer_model):
+    """Transfer the models learned physical parameters to the phase mask learning model."""
+    device = next(transfer_model.parameters()).device
+    a_1s = torch.empty(0).to(device)
+    a_2s = torch.empty(0).to(device)
+    axial_poses = torch.empty(0).to(device)
+    x_tilts = torch.empty(0).to(device)
+    y_tilts = torch.empty(0).to(device)
+    for name, param in transfer_model.named_parameters():
+        if "a_1" in name:
+            a_1s = torch.cat((a_1s, param.detach()), dim=0)
+        elif "a_2" in name:
+            a_2s = torch.cat((a_2s, param.detach()), dim=0)
+        elif "axial_pos" in name:
+            axial_poses = torch.cat((axial_poses, param.detach()), dim=0)
+        elif "x_tilt" in name:
+            x_tilts = torch.cat((x_tilts, param.detach()), dim=0)
+        elif "y_tilt" in name:
+            y_tilts = torch.cat((y_tilts, param.detach()), dim=0)
+        else:
+            print("This code shouldnt execute")
+
+    recieve_model.a_1 = a_1s
+    recieve_model.a_2 = a_2s
+    recieve_model.axial_pos = axial_poses
+    recieve_model.x_tilt = x_tilts
+    recieve_model.y_tilt = y_tilts
