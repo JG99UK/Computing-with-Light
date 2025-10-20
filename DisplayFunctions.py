@@ -46,11 +46,12 @@ def display_aberration(aberration: torch.Tensor):
     plt.colorbar(im)
 
 def display_parameter_comparison(guess_model: nn.Module, real_model:nn.Module):
-    for guess_named_param, real_named_param in zip(guess_model.named_parameters(), real_model.named_parameters()):
-        guess_name, guess_param = guess_named_param
-        real_name, real_param = real_named_param
-        if guess_param.requires_grad:
-            print("Parameter:", guess_name, "| Difference to real model", abs(float(guess_param.data) - float(real_param.data)))
+    for guess_named_params, real_named_params in zip(guess_model.named_parameters(), real_model.named_parameters()):
+        guess_names, guess_params = guess_named_params
+        real_names, real_params = real_named_params
+        if guess_params.requires_grad:
+            for i in range(len(guess_params)):
+                print("Parameter:", guess_names, i," | Difference to real model", abs(float(guess_params[i].data) - float(real_params[i].data)))
 
 def display_parameter_evolutions(param_names: list, guess_param_arrays: list, real_param_arrays: list):
     types = []

@@ -114,3 +114,14 @@ def gen_random_tilt_mask(angle_x_range, angle_y_range, P, PIX_SPACING, K):
     phase_mask_func = PhaseTilt(K, angle_x, angle_y).phase
     phase_mask = phase_mask_func(x, y).unsqueeze(0)
     return phase_mask
+
+def gen_fresnel_mask_sets(num_planes, num_masks, focal_len_range, x_range, y_range, P, pix_spacing, K):
+    phase_masks_list = torch.empty(0, num_masks, P, P)
+    for i in range(num_planes):
+        phase_masks = torch.empty(0, P, P)
+        for i in range(num_masks):
+            phase_mask = gen_random_fresnel_mask(focal_len_range, x_range, y_range, P, pix_spacing, K)
+            phase_masks = torch.cat((phase_masks, phase_mask), dim=0)
+        phase_masks = phase_masks.unsqueeze(0)
+        phase_masks_list = torch.cat((phase_masks_list, phase_masks), dim=0)
+    return phase_masks_list
