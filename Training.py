@@ -50,7 +50,7 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, noise, n=1
     for epoch in range(epochs):
         guess_out = guess_model(in_field)
         real_out = real_model(in_field)
-        loss = noise_intensity_loss(real_out, guess_out, noise)
+        loss = noise_intensity_loss(guess_out, real_out, noise)
         float_loss = float(loss.detach().cpu())
         optimizer.zero_grad()
         loss.backward()
@@ -97,7 +97,7 @@ def train_phase_masks(epochs, in_field, model, target, optimizer, n=10):
     model.train()
     for epoch in range(epochs):
         guess_out = model(in_field)
-        loss = intensity_loss(target, guess_out)
+        loss = intensity_loss(guess_out, target)
         float_loss = float(loss.detach().cpu())
         optimizer.zero_grad()
         loss.backward()
