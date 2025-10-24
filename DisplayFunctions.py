@@ -75,3 +75,31 @@ def display_parameter_evolutions(param_names: list, guess_param_arrays: list, re
         plt.ylabel('Parameter')
         plt.legend()
         plt.grid(True)
+
+def display_complex_field(field):
+    device = field.device
+    # Compute amplitude and phase
+    amplitude = torch.abs(field)
+    phase = torch.angle(field)
+
+    # Normalize amplitude for display
+    amplitude_norm = amplitude / amplitude.max()
+
+    # Convert phase (−π to π) to hue (0 to 1)
+    hue = (phase + torch.pi) / (2 * torch.pi)
+
+    # Convert HSV to RGB for plotting
+    # HSV: hue = phase, saturation = 1, value = normalized amplitude
+    HSV = torch.stack((hue, torch.ones_like(hue).to(device), amplitude_norm), dim=-1).cpu().numpy()
+
+    import matplotlib.colors as mcolors
+    RGB = mcolors.hsv_to_rgb(HSV)
+
+    # Plot
+    plt.figure(figsize=(6,6))
+    plt.imshow(RGB, origin='lower', extent=[0, field.shape[0], 0, field.shape[1]])
+    plt.title("Complex Field (Amplitude = brightness, Phase = color)")
+    plt.xlabel("x")
+    plt.ylabel("y")
+    plt.tight_layout()
+    plt.show()
