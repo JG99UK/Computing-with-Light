@@ -102,4 +102,3 @@ def display_complex_field(field):
     plt.xlabel("x")
     plt.ylabel("y")
     plt.tight_layout()
-    plt.show()
