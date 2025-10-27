@@ -31,8 +31,8 @@ um = 1e-6
 P = 201                                               # Number of pixels on a side of a square MPLC plane.
 pix_spacing = 10.8 * um                               # Pixel spacing (m). if pix_spacing = 5um and P = 500, the total grid size is 2500um x 2500um.
 num_planes = 4                                        # Number of planes in the MPLC.
-EPOCHS = 1000                                          # Number of EPOCHS.
-phase_mask_epochs = 10000                              # Number of epochs for learning phase masks.
+EPOCHS = 200                                          # Number of EPOCHS.
+phase_mask_epochs = 1000                              # Number of epochs for learning phase masks.
 early_stopping = EPOCHS                               # Number of previous loss values the current loss value must be greater than for the optimization to stop.
 phase_learn_early_stopping = phase_mask_epochs
 K = 9926043                                           # Wavenumber of input light (m^-1).
@@ -43,6 +43,7 @@ gauss_std = 250 * um
 gauss_offset = (0, 0)
 noise_std = 0.0
 lr_xy, lr_z, lr_ab = 0.0003, 0.0001, 0.005
+lr_phases = 0.1
 num_speckle_modes = 5
 gauss_out_std = 50 * um
 # Ranges for randomly selecting phase mask
@@ -129,9 +130,9 @@ for i in range(num_planes):
 rand_phase_masks_list = rand_phase_masks_list.to(device)
 
 # Define models and optimizer for phase mask learner
-phase_mask_model = DigModels.MPLC(guess_axial, guess_tilt_x, guess_tilt_y, guess_a_1, guess_a_2, z_1,
+phase_mask_model = DigModels.MPLCPhases(guess_axial, guess_tilt_x, guess_tilt_y, guess_a_1, guess_a_2, z_1,
                             z_2, rand_phase_masks_list, output_pos, z_const, k_Zs, As, Bs, num_planes).to(device)
-phase_mask_optimizer = torch.optim.Adam(phase_mask_model.parameters())
+phase_mask_optimizer = torch.optim.Adam(phase_mask_model.parameters(), lr=lr_phases)
 
 # Define a target output for the phase mask learning model
 # lightning = Image.open('lightning.png').convert("1")
