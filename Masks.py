@@ -54,11 +54,11 @@ class PhaseTilt:
         and tilt angles angle_x and angle_y"""
         return (self.k * (x * torch.sin(self.angle_x) + y * torch.sin(self.angle_y))) % (2 * torch.pi)
     
-class RandomNoise:
+class RandomNoiseGenerator:
     def __init__(self, std, shape):
-        self.std = std
         self.shape = shape
-    def gen_mask(self):
+        self.std = std
+    def gen_noise(self):
         means = torch.zeros(self.shape)
         stds = torch.ones(self.shape) * self.std
         return torch.normal(means, stds)

@@ -8,6 +8,7 @@ Descroption:
 
 import torch
 
+
 def intensity_loss(output: torch.Tensor, target : torch.Tensor) -> torch.tensor:
     """Sums the difference between the intensity of corresponding pixels in the two outputs"""
     return torch.sum(abs(abs(target)**2 - abs(output)**2))
@@ -15,7 +16,7 @@ def intensity_loss(output: torch.Tensor, target : torch.Tensor) -> torch.tensor:
 def noise_intensity_loss(output: torch.Tensor, target : torch.Tensor, noise : torch.Tensor):
     return torch.sum(abs(abs(abs(target)**2 + noise) - abs(output)**2))
 
-def train_model(epochs, in_field, real_model, guess_model, optimizer, noise, n=10):
+def train_model(epochs, in_field, real_model, guess_model, optimizer, noise_generator, n=10):
     """
     This function trains the guess model to match the output of the real model over a number of epochs.
     epochs : int
@@ -28,8 +29,8 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, noise, n=1
         The guess MPLC model with parameters to be optimised.
     optimizer : torch.optim
         The optimizer used to update the parameters of the guess model.
-    noise : torch.Tensor
-        A tensor containing elements randomly selected from a normal distribution.
+    noise_generator : Masks.RandomNoiseGenerator
+        standard deviation of the normal distribution used to sample the noise.
     n : int, optional
         The number of epochs to check for early stopping. The default is 10.
     
@@ -41,6 +42,7 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, noise, n=1
         real_parameters : list
             A list of the parameters of the real model at each epoch.
     """
+    noise = noise_generator.gen_noise().to(in_field.device)
     epoch_counts = []
     loss_values = []
     guess_parameters = []

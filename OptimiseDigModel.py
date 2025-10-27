@@ -28,11 +28,11 @@ print(f"Using device: {device}")
 um = 1e-6
 
 # HYPERPARAMETERS
-P = 201                                               # Number of pixels on a side of a square MPLC plane.
+P = 201                                               # Number of pixels on a side of a square MPLC plane. must be odd for fiber mode generation.
 pix_spacing = 10.8 * um                               # Pixel spacing (m). if pix_spacing = 5um and P = 500, the total grid size is 2500um x 2500um.
 num_planes = 4                                        # Number of planes in the MPLC.
-EPOCHS = 200                                          # Number of EPOCHS.
-phase_mask_epochs = 1000                              # Number of epochs for learning phase masks.
+EPOCHS = 1000                                         # Number of EPOCHS.
+phase_mask_epochs = 2000                              # Number of epochs for learning phase masks.
 early_stopping = EPOCHS                               # Number of previous loss values the current loss value must be greater than for the optimization to stop.
 phase_learn_early_stopping = phase_mask_epochs
 K = 9926043                                           # Wavenumber of input light (m^-1).
@@ -41,7 +41,7 @@ num_masks = 50                                        # The number of phase mask
 z_const = 1e7                                         # The number that the zernike modes are multiplied by when producing aberrations to make them a noticable effect.
 gauss_std = 250 * um
 gauss_offset = (0, 0)
-noise_std = 0.0
+noise_std = 0.003
 lr_xy, lr_z, lr_ab = 0.0003, 0.0001, 0.005
 lr_phases = 0.1
 num_speckle_modes = 5
@@ -60,7 +60,7 @@ real_tilt_y = 0.0 * torch.ones(num_planes + 1) # +1 for output plane
 real_a_1 = 0.5 * torch.ones(num_planes)
 real_a_2 = 0.5 * torch.ones(num_planes)
 real_axial = torch.linspace(output_pos / num_planes, output_pos, num_planes + 1) # +1 for output plane
-design_transform = True
+design_transform = False
 
 torch.manual_seed(100)
 
@@ -97,8 +97,7 @@ phase_learn_in_field = InputFields.gen_speckle_input_set(tensor_data, P, num_spe
 
 # Generate noise masks for the real model output.
 noise_masks_list = []
-noise = Masks.RandomNoise(noise_std, (P, P))
-noise = noise.gen_mask().to(device)
+noise_generator = Masks.RandomNoiseGenerator(noise_std, (num_masks, P, P))
 
 # Generate two zernike modes for representing aberrations.
 z_1 = Masks.ZernikeMode(2, 2)
@@ -163,11 +162,13 @@ if design_transform == True:
 DisplayFunctions.display_ten_phase_masks(phase_masks_list[0])
 DisplayFunctions.display_tensor(abs(in_field)**2, "Input Field Intensity")
 DisplayFunctions.display_tensor(abs(guess_model(in_field)[0])**2, "Output of Initial Guess Model Intensity")
+noise_set = noise_generator.gen_noise()
+noise = noise_set[0].to(device)
 DisplayFunctions.display_tensor(abs(abs(real_model(in_field)[0])**2 + noise), "Output of Real Model Intensity")
 
 # Over a number of epochs, train the guess model to match the real model.
 start = time.perf_counter()
-loss_values, guess_param_arrays, real_param_arrays, names = Training.train_model(EPOCHS, in_field, real_model, guess_model, optimizer, noise, early_stopping)     
+loss_values, guess_param_arrays, real_param_arrays, names = Training.train_model(EPOCHS, in_field, real_model, guess_model, optimizer, noise_generator, early_stopping)     
 stop = time.perf_counter()
 print("Training took:", stop - start, "seconds\n")
 
@@ -176,7 +177,7 @@ DisplayFunctions.display_tensor(abs(guess_model(in_field)[0])**2, "Output of Tra
 DisplayFunctions.display_parameter_evolutions(names, guess_param_arrays, real_param_arrays)
 DisplayFunctions.display_parameter_comparison(guess_model, real_model)
 DisplayFunctions.display_loss_curve(loss_values)
-print(Training.intensity_loss(guess_model(in_field), real_model(in_field)))
+print("Loss without noise:",Training.intensity_loss(guess_model(in_field), real_model(in_field)))
 
 if design_transform == True:
     # Transfer the models learned physical parameters to the phase mask learning model.
