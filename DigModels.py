@@ -11,9 +11,9 @@ from torch import nn
 
 
 class MPLC(nn.Module):
-    def __init__(self, axial_pos : list[torch.Tensor], x_tilt : list[torch.Tensor], y_tilt : list[torch.Tensor], a_1 : list[torch.Tensor], a_2 : list[torch.Tensor],
-                  Z_1 : torch.Tensor, Z_2 : torch.Tensor, phase_masks: list[torch.Tensor], output_pos : torch.Tensor, z_const : float,
-                  k_Zs : torch.Tensor, As : torch.Tensor, Bs : torch.Tensor, num_planes: int):
+    def __init__(self, axial_pos : torch.Tensor, x_tilt : torch.Tensor, y_tilt : torch.Tensor, a_1 : torch.Tensor, a_2 : torch.Tensor,
+                  Z_1 : torch.Tensor, Z_2 : torch.Tensor, phase_masks: torch.Tensor, z_const : float,
+                  k_Zs : torch.Tensor, As : torch.Tensor, Bs : torch.Tensor, num_planes: int) -> None:
         super().__init__()
         self.x_tilt = x_tilt
         self.y_tilt = y_tilt
@@ -21,7 +21,6 @@ class MPLC(nn.Module):
         self.a_1 = a_1
         self.a_2 = a_2
         self.phase_masks = phase_masks
-        self.output_pos = output_pos
         self.z_const = z_const
         self.num_planes = num_planes
         self.Z_1 = Z_1
@@ -56,11 +55,11 @@ class MPLC(nn.Module):
     
 class MPLCPhysical(MPLC): 
     def __init__(self, axial_pos : torch.Tensor, x_tilt : torch.Tensor, y_tilt : torch.Tensor, a_1 : torch.Tensor, a_2 : torch.Tensor,
-                  Z_1 : torch.Tensor, Z_2 : torch.Tensor, phase_masks: torch.Tensor, output_pos : torch.Tensor, z_const : float,
+                  Z_1 : torch.Tensor, Z_2 : torch.Tensor, phase_masks: torch.Tensor, z_const : float,
                   k_Zs : torch.Tensor, As : torch.Tensor, Bs : torch.Tensor, num_planes: int) -> None:
         """This method initialises an MPLC object by passing in an initial set of parameters 
         and a phase mask to be displayed on the modulator"""
-        super().__init__(axial_pos, x_tilt, y_tilt, a_1, a_2, Z_1, Z_2, phase_masks, output_pos, z_const, k_Zs, As, Bs, num_planes)
+        super().__init__(axial_pos, x_tilt, y_tilt, a_1, a_2, Z_1, Z_2, phase_masks, z_const, k_Zs, As, Bs, num_planes)
         # Define MPLC parameters: axial, lateral positions and aberration coefficients.
         self.x_tilt = nn.Parameter(x_tilt)
         self.y_tilt = nn.Parameter(y_tilt)
@@ -70,38 +69,22 @@ class MPLCPhysical(MPLC):
 
 class MPLCPhases(MPLC):
     def __init__(self, axial_pos : torch.Tensor, x_tilt : torch.Tensor, y_tilt : torch.Tensor, a_1 : torch.Tensor, a_2 : torch.Tensor,
-                  Z_1 : torch.Tensor, Z_2 : torch.Tensor, phase_masks: torch.Tensor, output_pos : torch.Tensor, z_const : float,
+                  Z_1 : torch.Tensor, Z_2 : torch.Tensor, phase_masks: torch.Tensor, z_const : float,
                   k_Zs : torch.Tensor, As : torch.Tensor, Bs : torch.Tensor, num_planes: int) -> None:
         """This method initialises an MPLC object by passing in an initial set of parameters 
         and a phase mask to be displayed on the modulator"""
-        super().__init__(axial_pos, x_tilt, y_tilt, a_1, a_2, Z_1, Z_2, phase_masks, output_pos, z_const, k_Zs, As, Bs, num_planes)
+        super().__init__(axial_pos, x_tilt, y_tilt, a_1, a_2, Z_1, Z_2, phase_masks, z_const, k_Zs, As, Bs, num_planes)
         self.phase_masks = nn.Parameter(phase_masks)
 
-    
-def transfer_physical_params(recieve_model, transfer_model):
-    """Transfer the models learned physical parameters to the phase mask learning model."""
-    device = next(transfer_model.parameters()).device
-    a_1s = torch.empty(0).to(device)
-    a_2s = torch.empty(0).to(device)
-    axial_poses = torch.empty(0).to(device)
-    x_tilts = torch.empty(0).to(device)
-    y_tilts = torch.empty(0).to(device)
-    for name, param in transfer_model.named_parameters():
-        if "a_1" in name:
-            a_1s = torch.cat((a_1s, param.detach()), dim=0)
-        elif "a_2" in name:
-            a_2s = torch.cat((a_2s, param.detach()), dim=0)
-        elif "axial_pos" in name:
-            axial_poses = torch.cat((axial_poses, param.detach()), dim=0)
-        elif "x_tilt" in name:
-            x_tilts = torch.cat((x_tilts, param.detach()), dim=0)
-        elif "y_tilt" in name:
-            y_tilts = torch.cat((y_tilts, param.detach()), dim=0)
-        else:
-            print("This code shouldnt execute")
+def transfer_phase_masks(phase_designer: MPLCPhases, real_model: MPLCPhysical):
+    """Transfers learned phase masks from phase designer to real model."""
+    parameters = [param.detach() for param in phase_designer.parameters()]
+    real_model.phase_masks = parameters[0] # There is only one parameter for the phase mask model.
 
-    recieve_model.a_1 = a_1s
-    recieve_model.a_2 = a_2s
-    recieve_model.axial_pos = axial_poses
-    recieve_model.x_tilt = x_tilts
-    recieve_model.y_tilt = y_tilts
+def transfer_physical_params(phase_designer: MPLCPhases, guess_model: MPLCPhysical):
+    """Transfers learned physical parameters from guess model to phase designer."""
+    phase_designer.axial_pos = guess_model.axial_pos
+    phase_designer.x_tilt = guess_model.x_tilt
+    phase_designer.y_tilt = guess_model.y_tilt
+    phase_designer.a_1 = guess_model.a_1
+    phase_designer.a_2 = guess_model.a_2
