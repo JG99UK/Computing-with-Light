@@ -97,7 +97,7 @@ def display_complex_field(field):
 
     # Plot
     plt.figure(figsize=(6,6))
-    plt.imshow(RGB, origin='lower', extent=[0, field.shape[0], 0, field.shape[1]])
+    plt.imshow(RGB)
     plt.title("Complex Field (Amplitude = brightness, Phase = color)")
     plt.xlabel("x")
     plt.ylabel("y")
