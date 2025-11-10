@@ -53,4 +53,4 @@ end
 
 uwlmWithParams(1,:) = [a,NA,n_c,lam];
 uwlmWithParams(2:N_modes+1,:) = uwlm;
-dlmwrite('uwlm.txt',uwlmWithParams);
+dlmwrite('speckle_modes/uwlm.txt',uwlmWithParams);

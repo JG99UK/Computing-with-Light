@@ -118,7 +118,7 @@ rand_phase_masks = Masks.random_phase_masks(num_planes, P).to(device) # for the 
 # Generate input fields.
 gauss = InputFields.Gaussian(gauss_std, gauss_offset)
 gaussian = gauss.gaussian(x, y).to(device) # for physical parameter training.
-mat_data = io.loadmat('Modes.mat')
+mat_data = io.loadmat('speckle_modes/Modes.mat')
 tensor_data = torch.tensor(mat_data["F2"])
 tensor_data = torch.transpose(tensor_data, 0, 2)
 speckle_modes = InputFields.gen_speckle_input_set(tensor_data, P, num_speckle_modes).to(device) # for phase mask training.

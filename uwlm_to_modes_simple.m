@@ -17,10 +17,10 @@ Centre = (Width-1)/2 + 1; % or enter your own choice
 CoreRadPix = 50; %15; %30; %30; %55;
 manualRes = [CoreRadPix,Centre,Centre,Width,Width];
 %radius, rowCOM, colCOM, imHeight, imWidth; all in pixels
-save('manualRes.mat','manualRes');
+save('speckle_modes/manualRes.mat','manualRes');
 
 
-fibreData = dlmread('uwlm.txt');
+fibreData = dlmread('speckle_modes/uwlm.txt');
 
 % Just crop to the first few modes for texting
 %fibreData = fibreData(1:10,:);
@@ -126,7 +126,7 @@ Npix1D = ResData(4);
 AmpFigCircle1(abs(F2(:,:,index1)).^2,coreDiameterInPixels,colCoM,rowCoM);
 PhaseFigCircle1(angle(F2(:,:,index1)),coreDiameterInPixels,colCoM,rowCoM);
 
-save('Modes.mat','F2')
+save('speckle_modes/Modes.mat','F2')
 
 %% Functions
 
