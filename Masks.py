@@ -63,14 +63,6 @@ class RandomNoiseGenerator:
         stds = torch.ones(self.shape) * self.std
         return torch.normal(means, stds)
     
-def random_phase_masks(num_planes: int, P: int):
-    """Generates random phase masks for each plane."""
-    phase_masks = torch.empty(0, P, P)
-    for i in range(num_planes):
-        phase_mask = torch.rand((P, P)).unsqueeze(0)
-        phase_masks = torch.cat((phase_masks, phase_mask), dim=0)
-    return phase_masks
-
 def gen_random_fresnel_mask(focal_len_range, x_range, y_range, P, PIX_SPACING, K):
     """
     This function generates a Fresnel lens phase mask with a random focal length and center

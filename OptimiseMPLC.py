@@ -99,7 +99,7 @@ kx, ky = Functional.kxky_coordinate_grids(P, pix_spacing)
 
 # Generate sets of phase masks.
 physical_phase_masks = Masks.gen_fresnel_mask_sets(num_planes, num_masks, focal_len_range, x_range, y_range, P, pix_spacing, K).to(device)
-rand_phase_masks = Masks.random_phase_masks(num_planes, P).to(device) # for the phase designer.
+training_phase_masks = torch.zeros((num_planes, P, P)).to(device) # for initial physical parameter training.
 
 # Generate input fields.
 gauss = InputFields.Gaussian(gauss_std, gauss_offset)
@@ -131,7 +131,7 @@ real_model = DigModels.MPLCPhysical(real_axial, real_tilt_x, real_tilt_y, real_a
 guess_model = DigModels.MPLCPhysical(guess_axial, guess_tilt_x, guess_tilt_y, guess_a_1, guess_a_2, z_1,
                             z_2, physical_phase_masks, z_const, k_Zs, As, Bs, num_planes).to(device)
 phase_designer = DigModels.MPLCPhases(guess_axial, guess_tilt_x, guess_tilt_y, guess_a_1, guess_a_2, z_1,
-                           z_2, rand_phase_masks, z_const, k_Zs, As, Bs, num_planes).to(device)
+                           z_2, training_phase_masks, z_const, k_Zs, As, Bs, num_planes).to(device)
 
 # Define optimizers
 phase_optimizer = torch.optim.Adam(phase_designer.parameters(), lr=lr_phases)
@@ -143,7 +143,7 @@ optimizer = torch.optim.Adam([
     {'params': guess_model.a_2, 'lr': lr_ab}
 ])
 
-#%% Training
+# #%% Training
 
 # Train the phase masks and transfer to the real model.
 phase_designer_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, phase_designer, target_out, phase_optimizer, phase_learn_early_stopping) 
