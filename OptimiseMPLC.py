@@ -15,17 +15,7 @@ import DisplayFunctions
 import InputFields
 import Functional
 from scipy import io
-
-#%% functions
-def gen_guess_params(real_params: torch.Tensor, error_ranges: list):
-    """Generates guess parameters based on real parameters and error ranges."""
-    guess_params = torch.empty(0).to(real_params.device)
-    for real_param in real_params:
-        rand = torch.rand(1,1).to(real_params.device)
-        error = (error_ranges[0] - error_ranges[1]) * rand + error_ranges[1]
-        guess_param = real_param + error
-        guess_params = torch.cat((guess_params, guess_param), dim=0)
-    return guess_params.squeeze(dim=1)
+import PhysicalParams
 
 #%% Set up parameters
 
@@ -97,11 +87,11 @@ real_a_2 = real_a_2 * torch.ones(num_planes).to(device)
 real_axial = torch.linspace(output_pos / num_planes, output_pos, num_planes + 1).to(device) # +1 for output plane
 
 # Generate guesses of the real parameters.
-guess_tilt_x = gen_guess_params(real_tilt_x, tilt_error)
-guess_tilt_y = gen_guess_params(real_tilt_y, tilt_error)
-guess_axial = gen_guess_params(real_axial, axial_error)
-guess_a_1 = gen_guess_params(real_a_1, ab_error)
-guess_a_2 = gen_guess_params(real_a_2, ab_error)
+guess_tilt_x = PhysicalParams.gen_guess_params(real_tilt_x, tilt_error)
+guess_tilt_y = PhysicalParams.gen_guess_params(real_tilt_y, tilt_error)
+guess_axial = PhysicalParams.gen_guess_params(real_axial, axial_error)
+guess_a_1 = PhysicalParams.gen_guess_params(real_a_1, ab_error)
+guess_a_2 = PhysicalParams.gen_guess_params(real_a_2, ab_error)
 
 # Generate coordinate grids.
 x, y = Functional.xy_coordinate_grids(P, pix_spacing)
