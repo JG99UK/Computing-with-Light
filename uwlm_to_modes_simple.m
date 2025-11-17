@@ -14,7 +14,7 @@ index1 = 20;
 
 Width = 201;%31; %61; ;%61; %121; % MAKE SURE ODD
 Centre = (Width-1)/2 + 1; % or enter your own choice 
-CoreRadPix = 50; %15; %30; %30; %55;
+CoreRadPix = 10; %15; %30; %30; %55;
 manualRes = [CoreRadPix,Centre,Centre,Width,Width];
 %radius, rowCOM, colCOM, imHeight, imWidth; all in pixels
 save('speckle_modes/manualRes.mat','manualRes');
