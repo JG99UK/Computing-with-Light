@@ -49,11 +49,11 @@ gauss_offset = (0, 0)
 gauss_out_std = 50 * um
 
 # Display parameters
-visualise_mode = 3                                    # Which mode to visualise during training (0 to num_speckle_modes - 1)
+visualise_mode = 0                                    # Which mode to visualise during training (0 to num_speckle_modes - 1)
 
 # Physical parameters
 K = 9926043                                           # Wavenumber of input light (m^-1).
-output_pos = 0.132                                    # Position in meters of output plane of model
+output_pos = 0.05                                    # Position in meters of output plane of model
 P = 201                                               # Number of pixels on a side of a square MPLC plane. must be odd for fiber mode generation.
 pix_spacing = 10.8 * um                               # Pixel spacing (m). if pix_spacing = 5um and P = 500, the total grid size is 2500um x 2500um.
 num_planes = 4                                        # Number of planes in the MPLC.
@@ -63,6 +63,7 @@ real_tilt_x = 0.0
 real_tilt_y = 0.0
 real_a_1 = 0.5
 real_a_2 = 0.5
+smoothness_weight = 10                               # Weighting for phase smoothness penalty during phase mask training.
 
 # Error in physical parameters.
 lateral_error = (-0.0001, 0.0001)
@@ -146,7 +147,7 @@ optimizer = torch.optim.Adam([
 # #%% Training
 
 # Train the phase masks and transfer to the real model.
-phase_designer_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, phase_designer, target_out, phase_optimizer, phase_learn_early_stopping) 
+phase_designer_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, phase_designer, target_out, phase_optimizer, smoothness_weight, phase_learn_early_stopping) 
 DigModels.transfer_phase_masks(phase_designer, real_model)
 phase_designer_out = phase_designer(speckle_modes[visualise_mode])
 phases_real_out = real_model(speckle_modes[visualise_mode])
@@ -166,12 +167,12 @@ print("Loss without noise:",Training.intensity_loss(guess_model(gaussian), real_
 
 # Transfer physical parameters to phase designer and retrain phase masks.
 DigModels.transfer_physical_params(phase_designer, guess_model)
-optim_phase_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, phase_designer, target_out, phase_optimizer, phase_learn_early_stopping)     
-optim_phase_designer_out = phase_designer(speckle_modes[visualise_mode])
+optim_phase_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, phase_designer, target_out, phase_optimizer, smoothness_weight, phase_learn_early_stopping)     
+optim_phase_designer_out = phase_designer(speckle_modes)[visualise_mode]
 
 # Transfer the learned phase masks to the real model and observe its output.
 DigModels.transfer_phase_masks(phase_designer, real_model)
-optim_real_out = real_model(speckle_modes[visualise_mode])
+optim_real_out = real_model(speckle_modes)[visualise_mode]
 
 #%% Visualisation
 noise_set = noise_generator.gen_noise()
@@ -197,4 +198,11 @@ DisplayFunctions.display_loss_curve(physical_loss)
 DisplayFunctions.display_tensor(abs(optim_phase_designer_out)**2, "Digital Model Output (with correct physical parameters)")
 DisplayFunctions.display_loss_curve(optim_phase_loss)
 DisplayFunctions.display_tensor(abs(optim_real_out)**2, "Output of real model with learned masks and physical parameters.")
+
+out = phase_designer(speckle_modes, display_steps=True)
+out = real_model(speckle_modes, display_steps=True)
+DisplayFunctions.display_tensor(phase_designer.phase_masks[0], "Learned Phase Mask 1")
+DisplayFunctions.display_tensor(phase_designer.phase_masks[1], "Learned Phase Mask 2")
+DisplayFunctions.display_tensor(phase_designer.phase_masks[2], "Learned Phase Mask 3")
+DisplayFunctions.display_tensor(phase_designer.phase_masks[3], "Learned Phase Mask 4")
 plt.show()

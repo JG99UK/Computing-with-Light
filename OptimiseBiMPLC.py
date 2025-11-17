@@ -48,11 +48,11 @@ gauss_offset = (0, 0)
 gauss_out_std = 50 * um
 
 # Display parameters
-visualise_mode = 3                                    # Which mode to visualise during training (0 to num_speckle_modes - 1)
+visualise_mode = 0                                    # Which mode to visualise during training (0 to num_speckle_modes - 1)
 
 # Physical parameters
 K = 9926043                                           # Wavenumber of input light (m^-1).
-output_pos = 0.132                                    # Position in meters of output plane of model
+output_pos = 0.05                                    # Position in meters of output plane of model
 P = 201                                               # Number of pixels on a side of a square MPLC plane. must be odd for fiber mode generation.
 pix_spacing = 10.8 * um                               # Pixel spacing (m). if pix_spacing = 5um and P = 500, the total grid size is 2500um x 2500um.
 num_planes = 4                                        # Number of planes in the MPLC.
@@ -202,4 +202,10 @@ DisplayFunctions.display_loss_curve(physical_loss)
 DisplayFunctions.display_tensor(abs(optim_phase_designer_out)**2, "Digital Model Output (with correct physical parameters)")
 DisplayFunctions.display_loss_curve(optim_phase_loss)
 DisplayFunctions.display_tensor(abs(optim_real_out)**2, "Output of real model with learned masks and physical parameters.")
+out = phase_designer(speckle_modes, display_steps=True)
+out = real_model(speckle_modes, display_steps=True)
+DisplayFunctions.display_tensor(phase_designer.phase_masks[0], "Learned Phase Mask 1")
+DisplayFunctions.display_tensor(phase_designer.phase_masks[1], "Learned Phase Mask 2")
+DisplayFunctions.display_tensor(phase_designer.phase_masks[2], "Learned Phase Mask 3")
+DisplayFunctions.display_tensor(phase_designer.phase_masks[3], "Learned Phase Mask 4")
 plt.show()

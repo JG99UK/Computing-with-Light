@@ -8,6 +8,7 @@ Descroption:
 from torch.fft import fft2, ifft2, fftshift, ifftshift
 import torch
 from torch import nn
+import DisplayFunctions as disp
 
 
 class MPLC(nn.Module):
@@ -29,7 +30,7 @@ class MPLC(nn.Module):
         self.As = As
         self.Bs = Bs
 
-    def forward(self, field):
+    def forward(self, field, display_steps=False):
         """Forward propagates an input field through free space, through a laterally and axially
         displaced phase mask with an aberation and then through free space to an output plane."""
         for i in range(0, self.num_planes + 1): # +1 for the output plane
@@ -51,6 +52,8 @@ class MPLC(nn.Module):
             if i != self.num_planes:
                 aberration = ((self.a_1[i] * self.Z_1 + self.a_2[i] * self.Z_2) * self.z_const) % (2 * torch.pi)
                 field = torch.exp(1j * (self.phase_masks[i] + aberration)) * field # Apply phase mask and aberration
+            if display_steps:
+                disp.display_tensor(abs(field[0])**2, caption=f"Field after plane {i}")
         return field
     
 class MPLCPhysical(MPLC): 
@@ -118,7 +121,7 @@ class BidirectionalMPLC(nn.Module):
         field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
         return field
 
-    def forward(self, field):
+    def forward(self, field, display_steps=False):
         # Propagate from input plane to first phase mask
         free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[0]))      
         field = fftshift(fft2(ifftshift(field)))
@@ -127,6 +130,8 @@ class BidirectionalMPLC(nn.Module):
         # Propagate through fist phase mask to the mirror.
         for i in range(self.num_planes):
             field = self.prop_through_mask(i, field, "forward")
+            if display_steps:
+                disp.display_tensor(abs(field[0])**2, caption=f"Field after plane {i}")
         
         # Propagate through the mirror
         phase_tilts = (self.As * torch.sin(self.x_tilt[-1]) + self.Bs * torch.sin(self.y_tilt[-1])) % (2 * torch.pi)
@@ -145,6 +150,8 @@ class BidirectionalMPLC(nn.Module):
         # Propagate through last phase mask back to the first mask.
         for i in range(self.num_planes - 1, 0):
             field = self.prop_through_mask(i, field, "backward")
+            if display_steps:
+                disp.display_tensor(abs(field[0])**2, caption=f"Field after plane {i}")
 
         # Propagate back to the input plane.
         phase_tilts = (self.As * torch.sin(self.x_tilt[0]) + self.Bs * torch.sin(self.y_tilt[0])) % (2 * torch.pi)
