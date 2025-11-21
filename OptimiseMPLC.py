@@ -11,11 +11,13 @@ import matplotlib.pyplot as plt
 import DigModels
 import Masks
 import Training
-import DisplayFunctions
+import DisplayFunctions as disp
 import InputFields
 import Functional
 from scipy import io
 import PhysicalParams
+import copy
+from torch.fft import fft2, fftshift, ifftshift
 
 #%% Set up parameters
 
@@ -23,11 +25,12 @@ import PhysicalParams
 um = 1e-6
 
 # Machine learning
-EPOCHS = 200                                            # Number of EPOCHS.
-phase_mask_epochs = 200                                 # Number of epochs for learning phase masks
+EPOCHS = 200                                           # Number of EPOCHS.
+phase_mask_epochs = 200                                # Number of epochs for learning phase masks
 early_stopping = EPOCHS                               # Number of previous loss values the current loss value must be greater than for the optimization to stop.
 phase_learn_early_stopping = phase_mask_epochs
 num_masks = 50                                        # The number of phase masks on each plane used to train the model.
+smoothness_weight = 10                               # Weighting for phase smoothness penalty during phase mask training.
 
 # Learning rates
 lr_xy = 0.0003
@@ -63,7 +66,6 @@ real_tilt_x = 0.0
 real_tilt_y = 0.0
 real_a_1 = 0.5
 real_a_2 = 0.5
-smoothness_weight = 10                               # Weighting for phase smoothness penalty during phase mask training.
 
 # Error in physical parameters.
 lateral_error = (-0.0001, 0.0001)
@@ -134,75 +136,57 @@ guess_model = DigModels.MPLCPhysical(guess_axial, guess_tilt_x, guess_tilt_y, gu
 phase_designer = DigModels.MPLCPhases(guess_axial, guess_tilt_x, guess_tilt_y, guess_a_1, guess_a_2, z_1,
                            z_2, training_phase_masks, z_const, k_Zs, As, Bs, num_planes).to(device)
 
+unoptim_real_model = copy.deepcopy(real_model)
+optim_phase_designer = copy.deepcopy(phase_designer)
+optim_guess_model = copy.deepcopy(guess_model)
+optim_real_model = copy.deepcopy(real_model)
+
 # Define optimizers
 phase_optimizer = torch.optim.Adam(phase_designer.parameters(), lr=lr_phases)
+optim_phase_optimizer = torch.optim.Adam(optim_phase_designer.parameters(), lr=lr_phases)
 optimizer = torch.optim.Adam([
-    {'params': guess_model.x_tilt, 'lr': lr_xy},
-    {'params': guess_model.y_tilt, 'lr': lr_xy},
-    {'params': guess_model.axial_pos, 'lr': lr_z},
-    {'params': guess_model.a_1, 'lr': lr_ab},
-    {'params': guess_model.a_2, 'lr': lr_ab}
+    {'params': optim_guess_model.x_tilt, 'lr': lr_xy},
+    {'params': optim_guess_model.y_tilt, 'lr': lr_xy},
+    {'params': optim_guess_model.axial_pos, 'lr': lr_z},
+    {'params': optim_guess_model.a_1, 'lr': lr_ab},
+    {'params': optim_guess_model.a_2, 'lr': lr_ab}
 ])
 
-# #%% Training
-
+#%% Training
 # Train the phase masks and transfer to the real model.
 phase_designer_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, phase_designer, target_out, phase_optimizer, smoothness_weight, phase_learn_early_stopping) 
-DigModels.transfer_phase_masks(phase_designer, real_model)
-phase_designer_out = phase_designer(speckle_modes[visualise_mode])
-phases_real_out = real_model(speckle_modes[visualise_mode])
-
-# Reset the phase masks on the real model.
-real_model.phase_masks = physical_phase_masks
-
-# Store the output of the initial guess model and real for display later.
-guess_out = guess_model(gaussian)[visualise_mode]
-real_out = real_model(gaussian)[visualise_mode]
+DigModels.transfer_phase_masks(phase_designer, unoptim_real_model)
 
 # Learn the physical parameters of the real model and compare to the real parameters.
-physical_loss, guess_param_arrays, real_param_arrays, names = Training.train_model(EPOCHS, gaussian, real_model, guess_model, optimizer, noise_generator, early_stopping)     
-optim_guess_out = guess_model(gaussian)[visualise_mode]
-DisplayFunctions.display_parameter_comparison(guess_model, real_model)
-print("Loss without noise:",Training.intensity_loss(guess_model(gaussian), real_model(gaussian)))
+physical_loss, guess_param_arrays, real_param_arrays, names = Training.train_model(EPOCHS, gaussian, real_model, optim_guess_model, optimizer, noise_generator, early_stopping)     
+disp.display_parameter_comparison(optim_guess_model, real_model)
+print("Loss without noise:",Training.intensity_loss(optim_guess_model(gaussian), real_model(gaussian)))
 
 # Transfer physical parameters to phase designer and retrain phase masks.
-DigModels.transfer_physical_params(phase_designer, guess_model)
-optim_phase_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, phase_designer, target_out, phase_optimizer, smoothness_weight, phase_learn_early_stopping)     
-optim_phase_designer_out = phase_designer(speckle_modes)[visualise_mode]
+DigModels.transfer_physical_params(optim_phase_designer, optim_guess_model)
+optim_phase_loss = Training.train_phase_masks(phase_mask_epochs, speckle_modes, optim_phase_designer, target_out, optim_phase_optimizer, smoothness_weight, phase_learn_early_stopping)  
 
-# Transfer the learned phase masks to the real model and observe its output.
-DigModels.transfer_phase_masks(phase_designer, real_model)
-optim_real_out = real_model(speckle_modes)[visualise_mode]
+# Transfer the learned phase masks to the real model.
+DigModels.transfer_phase_masks(optim_phase_designer, optim_real_model)
 
 #%% Visualisation
 noise_set = noise_generator.gen_noise()
 noise = noise_set[visualise_mode].to(device)
-
-# Display results of phase mask learning for unknown physical parameters.
-DisplayFunctions.display_complex_field(speckle_modes[visualise_mode])
-DisplayFunctions.display_tensor(abs(target_out[visualise_mode])**2, "Target Output")
-DisplayFunctions.display_tensor(abs(phase_designer_out)**2, "Digital Model Output")
-DisplayFunctions.display_loss_curve(phase_designer_loss)
-DisplayFunctions.display_tensor(abs(phases_real_out)**2, "Output of the real model with learned masks")
-
-# Display results of physical parameter learning
-DisplayFunctions.display_ten_phase_masks(physical_phase_masks[0])
-DisplayFunctions.display_tensor(abs(gaussian)**2, "Input Field Intensity")
-DisplayFunctions.display_tensor(abs(guess_out)**2, "Output of Initial Guess Model Intensity")
-DisplayFunctions.display_tensor(abs(abs(real_out)**2 + noise), "Noisy Output of Real Model Intensity")
-DisplayFunctions.display_tensor(abs(optim_guess_out)**2, "Output of Trained Guess Model Intensity")
-DisplayFunctions.display_parameter_evolutions(names, guess_param_arrays, real_param_arrays)
-DisplayFunctions.display_loss_curve(physical_loss)
-
-# Display results of phase mask learning for optimised physical parameters.
-DisplayFunctions.display_tensor(abs(optim_phase_designer_out)**2, "Digital Model Output (with correct physical parameters)")
-DisplayFunctions.display_loss_curve(optim_phase_loss)
-DisplayFunctions.display_tensor(abs(optim_real_out)**2, "Output of real model with learned masks and physical parameters.")
-
-out = phase_designer(speckle_modes, display_steps=True)
-out = real_model(speckle_modes, display_steps=True)
-DisplayFunctions.display_tensor(phase_designer.phase_masks[0], "Learned Phase Mask 1")
-DisplayFunctions.display_tensor(phase_designer.phase_masks[1], "Learned Phase Mask 2")
-DisplayFunctions.display_tensor(phase_designer.phase_masks[2], "Learned Phase Mask 3")
-DisplayFunctions.display_tensor(phase_designer.phase_masks[3], "Learned Phase Mask 4")
+# Phase mask learning results
+disp.display_tensor(abs(target_out[visualise_mode])**2, "Target Output")
+disp.display_model(phase_designer, speckle_modes[visualise_mode], "Digital Model Output (with initial physical parameters)")
+disp.display_model(optim_phase_designer, speckle_modes[visualise_mode], "Digital Model Output (with optimised physical parameters)")
+disp.display_model(unoptim_real_model, speckle_modes[visualise_mode], "Unoptimised Physical Parameter Phase Masks on the Real Model", noise=noise)
+disp.display_model(optim_real_model, speckle_modes[visualise_mode], "Optimised Physical Parameter Phase Masks on the Real Model", noise=noise)
+# Physical parameter learning results
+disp.display_model(guess_model, gaussian, "Initial Guess Model", noise=noise)
+disp.display_model(optim_guess_model, gaussian, "Final Guess Model")
+disp.display_model(real_model, gaussian,"Real Model", noise=noise)
+# Parameter evolution
+disp.display_parameter_evolutions(names, guess_param_arrays, real_param_arrays)
+# Loss curves
+disp.display_loss_curve(phase_designer_loss, "Phase Mask Learning Loss Curve (with initial physical parameters)")
+disp.display_loss_curve(physical_loss, "Physical Parameter Learning Loss Curve")
+disp.display_loss_curve(optim_phase_loss, "Phase Mask Learning Loss Curve (with optimised physical parameters)")
+disp.display_tensor(abs(fftshift(fft2(ifftshift(torch.exp(1j * optim_phase_designer.phase_masks[-1]))))), "mask fft")
 plt.show()

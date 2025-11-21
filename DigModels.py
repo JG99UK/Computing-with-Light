@@ -30,30 +30,32 @@ class MPLC(nn.Module):
         self.As = As
         self.Bs = Bs
 
-    def forward(self, field, display_steps=False):
+    def prop_step(self, field, idx_from, idx_to):
+        phase_tilts = (self.As * torch.sin(self.x_tilt[idx_to]) + self.Bs * torch.sin(self.y_tilt[idx_to])) % (2 * torch.pi)
+        field = fftshift(fft2(ifftshift(field))) # Converts real-space field to k-space field.
+        # Assume the input plane is at x,y,z = 0,0,0
+        if idx_to == 0:
+            free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[0]))
+            field = free_space_propagator * field  # Applys the transfer function of free-space.
+        else:
+            free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[idx_to] - self.axial_pos[idx_from]))
+            phase_tilts_back = (self.As * torch.sin(-self.x_tilt[idx_from]) + self.Bs * torch.sin(-self.y_tilt[idx_from])) % (2 * torch.pi)
+            field = free_space_propagator * field  # Applys the transfer function of free-space.
+            field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
+            
+        field = torch.exp(1j * phase_tilts) * field  # Apply phase tilt due to any lateral mislignment
+        field = fftshift(ifft2(ifftshift(field))) # Converts k-space field back to real-space.
+        # Last plane is the output plane so does not have a phase mask.
+        if idx_to != self.num_planes:
+            aberration = ((self.a_1[idx_to] * self.Z_1 + self.a_2[idx_to] * self.Z_2) * self.z_const) % (2 * torch.pi)
+            field = torch.exp(1j * (self.phase_masks[idx_to] + aberration)) * field # Apply phase mask and aberration
+        return field
+
+    def forward(self, field):
         """Forward propagates an input field through free space, through a laterally and axially
         displaced phase mask with an aberation and then through free space to an output plane."""
         for i in range(0, self.num_planes + 1): # +1 for the output plane
-            phase_tilts = (self.As * torch.sin(self.x_tilt[i]) + self.Bs * torch.sin(self.y_tilt[i])) % (2 * torch.pi)
-            field = fftshift(fft2(ifftshift(field))) # Converts real-space field to k-space field.
-            # Assume the input plane is at x,y,z = 0,0,0
-            if i == 0:
-                free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[0]))
-                field = free_space_propagator * field  # Applys the transfer function of free-space.
-            else:
-                free_space_propagator = torch.exp(1j * self.k_Zs * (self.axial_pos[i] - self.axial_pos[i-1]))
-                phase_tilts_back = (self.As * torch.sin(-self.x_tilt[i-1]) + self.Bs * torch.sin(-self.y_tilt[i-1])) % (2 * torch.pi)
-                field = free_space_propagator * field  # Applys the transfer function of free-space.
-                field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
-                
-            field = torch.exp(1j * phase_tilts) * field  # Apply phase tilt due to any lateral mislignment
-            field = fftshift(ifft2(ifftshift(field))) # Converts k-space field back to real-space.
-            # Last plane is the output plane so does not have a phase mask.
-            if i != self.num_planes:
-                aberration = ((self.a_1[i] * self.Z_1 + self.a_2[i] * self.Z_2) * self.z_const) % (2 * torch.pi)
-                field = torch.exp(1j * (self.phase_masks[i] + aberration)) * field # Apply phase mask and aberration
-            if display_steps:
-                disp.display_tensor(abs(field[0])**2, caption=f"Field after plane {i}")
+            field = self.prop_step(field, i-1, i)
         return field
     
 class MPLCPhysical(MPLC): 
@@ -78,7 +80,7 @@ class MPLCPhases(MPLC):
         and a phase mask to be displayed on the modulator"""
         super().__init__(axial_pos, x_tilt, y_tilt, a_1, a_2, Z_1, Z_2, phase_masks, z_const, k_Zs, As, Bs, num_planes)
         self.phase_masks = nn.Parameter(phase_masks)
-
+    
 class BidirectionalMPLC(nn.Module):
     def __init__(self, axial_pos : torch.Tensor, x_tilt : torch.Tensor, y_tilt : torch.Tensor, a_1 : torch.Tensor, a_2 : torch.Tensor,
                   mirror_tilt_x : torch.Tensor, mirror_tilt_y : torch.Tensor,  Z_1 : torch.Tensor, Z_2 : torch.Tensor, phase_masks: torch.Tensor, z_const : float,
@@ -131,7 +133,11 @@ class BidirectionalMPLC(nn.Module):
         for i in range(self.num_planes):
             field = self.prop_through_mask(i, field, "forward")
             if display_steps:
-                disp.display_tensor(abs(field[0])**2, caption=f"Field after plane {i}")
+                if field.ndim == 3:
+                    disp_field = field[0]
+                else: 
+                    disp_field = field
+                disp.display_tensor(abs(disp_field)**2, caption=f"Field after plane {i}")
         
         # Propagate through the mirror
         phase_tilts = (self.As * torch.sin(self.x_tilt[-1]) + self.Bs * torch.sin(self.y_tilt[-1])) % (2 * torch.pi)
@@ -148,10 +154,14 @@ class BidirectionalMPLC(nn.Module):
         field = torch.exp(1j * phase_tilts_back) * field  # Reverse the phase tilt due to any lateral mislignment
         
         # Propagate through last phase mask back to the first mask.
-        for i in range(self.num_planes - 1, 0):
+        for i in range(self.num_planes - 1, -1, -1):
             field = self.prop_through_mask(i, field, "backward")
             if display_steps:
-                disp.display_tensor(abs(field[0])**2, caption=f"Field after plane {i}")
+                if field.ndim == 3:
+                    disp_field = field[0]
+                else: 
+                    disp_field = field
+                disp.display_tensor(abs(disp_field)**2, caption=f"Field after plane {i}")
 
         # Propagate back to the input plane.
         phase_tilts = (self.As * torch.sin(self.x_tilt[0]) + self.Bs * torch.sin(self.y_tilt[0])) % (2 * torch.pi)
