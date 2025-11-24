@@ -7,9 +7,9 @@ Descroption:
 """
 
 import torch
+import DigModels
 
-
-def compute_phase_smoothness_penalty(phase_masks: torch.Tensor, weight: float = 1.0) -> torch.Tensor:
+def compute_phase_smoothness_penalty(phase_masks: torch.Tensor) -> torch.Tensor:
     """Compute penalty for rapid phase variations between adjacent pixels.
     
     Parameters
@@ -28,18 +28,14 @@ def compute_phase_smoothness_penalty(phase_masks: torch.Tensor, weight: float = 
     # Central diff in y: gy[i,j] = (f[i+1,j] - f[i-1,j]) / 2
     # Use common interior: [1:-1, 1:-1] to ensure same shape
     
-    gx = (phase_masks[:, 1:-1, 2:] - phase_masks[:, 1:-1, :-2]) / 2.0  # shape (N, H-2, W-2)
-    gy = (phase_masks[:, 2:, 1:-1] - phase_masks[:, :-2, 1:-1]) / 2.0  # shape (N, H-2, W-2)
-    
-    # Account for the fact that phase is periodic (wrap differences to [-pi, pi])
-    #gx = gx % 2 * torch.pi #torch.atan2(torch.sin(gx), torch.cos(gx))
-    #gy = gy % 2 * torch.pi#torch.atan2(torch.sin(gy), torch.cos(gy))
+    gx = (phase_masks[1:-1, 2:] - phase_masks[1:-1, :-2]) / 2.0  # shape (N, H-2, W-2)
+    gy = (phase_masks[2:, 1:-1] - phase_masks[:-2, 1:-1]) / 2.0  # shape (N, H-2, W-2)
     
     # Now both have same shape, compute squared magnitude of gradients
     grad_mag_sq = gx**2 + gy**2
     
     # Return mean squared gradient as penalty
-    return weight * torch.mean(grad_mag_sq)
+    return torch.mean(grad_mag_sq)
 
 
 def intensity_loss(output: torch.Tensor, target : torch.Tensor, model = None, smoothness_weight: float = 0.0) -> torch.tensor:
@@ -55,12 +51,11 @@ def intensity_loss(output: torch.Tensor, target : torch.Tensor, model = None, sm
     - total_loss: intensity loss + (optional) smoothness regularization penalty
     """
     intensity_term = torch.sum(abs(abs(target)**2 - abs(output)**2))
-    
-    if model is not None and hasattr(model, 'phase_masks') and smoothness_weight > 0.0:
-        smoothness_penalty = compute_phase_smoothness_penalty(model.phase_masks, weight=smoothness_weight)
-        return intensity_term + smoothness_penalty
-    
-    return intensity_term 
+    smoothness_penalty = 0
+    for plane in model.planes:
+        if isinstance(plane, DigModels.PhaseParamPhasePlane):
+            smoothness_penalty += compute_phase_smoothness_penalty(plane.phase_masks)
+    return intensity_term + smoothness_weight * smoothness_penalty
 
 def noise_intensity_loss(output: torch.Tensor, target : torch.Tensor, noise : torch.Tensor):
     return torch.sum(abs(abs(abs(target)**2 + noise) - abs(output)**2))
@@ -91,7 +86,7 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, noise_gene
         real_parameters : list
             A list of the parameters of the real model at each epoch.
     """
-    noise = noise_generator.gen_noise().to(in_field.device)
+    noise = noise_generator.gen_noise().to(in_field.field.device)
     epoch_counts = []
     loss_values = []
     guess_parameters = []
@@ -101,7 +96,7 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, noise_gene
     for epoch in range(epochs):
         guess_out = guess_model(in_field)
         real_out = real_model(in_field)
-        loss = noise_intensity_loss(guess_out, real_out, noise)
+        loss = noise_intensity_loss(guess_out.field, real_out.field, noise)
         float_loss = float(loss.detach().cpu())
         optimizer.zero_grad()
         loss.backward()
@@ -116,7 +111,7 @@ def train_model(epochs, in_field, real_model, guess_model, optimizer, noise_gene
             break
         if epoch % 10 == 0:
             print(f"Epoch: {epoch} | Train Loss: {loss}")
-    print(f"Final Train Loss: {loss}\n")
+    print(f"Final Train Loss: {loss}\n") 
     return loss_values, guess_parameters, real_parameters, param_names
 
 def train_phase_masks(epochs, in_field, model, target, optimizer, smoothness_weight, n=10):
@@ -148,14 +143,16 @@ def train_phase_masks(epochs, in_field, model, target, optimizer, smoothness_wei
     model.train()
     for epoch in range(epochs):
         guess_out = model(in_field)
-        loss = intensity_loss(guess_out, target, model=model, smoothness_weight=smoothness_weight)
+        loss = intensity_loss(guess_out.field, target.field, model=model, smoothness_weight=smoothness_weight)
         float_loss = float(loss.detach().cpu())
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
         # bound the phase masks between 0 and 2pi
         with torch.no_grad():
-            model.phase_masks %= (2 * torch.pi)
+            for plane in model.planes:
+                if hasattr(plane, "phase_masks"):
+                    plane.phase_masks %= (2 * torch.pi)
         epoch_counts.append(epoch)
         loss_values.append(float_loss)
         # Early stopping if loss has not decreased in the last n epochs

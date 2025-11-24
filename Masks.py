@@ -91,30 +91,6 @@ def gen_random_fresnel_mask(focal_len_range, x_range, y_range, P, PIX_SPACING, K
     phase_mask = phase_mask_func(x, y).unsqueeze(0)
     return phase_mask
 
-def gen_random_tilt_mask(angle_x_range, angle_y_range, P, PIX_SPACING, K):
-    """
-    This function generates a linear phase ramp mask with a random tilt angle in both x and y.
-    angle_x_range : tuple
-        The range of tilt angles the phase ramp can have in radians in the x direction.
-    angle_y_range : tuple
-        The range of tilt angles the phase ramp can have in radians in the y direction.
-    P : int
-        The side length of the grid dimension in pixels
-    PIX_SPACING : float
-        The pixel spacing of the grid in m.
-    K : float
-        The wavenumber of the field in m^-1.
-    
-    return : torch.Tensor
-        A phase mask tensor of shape (1, P, P).
-    """
-    angle_x = (angle_x_range[0] - angle_x_range[1]) * torch.rand(1,1) + angle_x_range[1]
-    angle_y = (angle_y_range[0] - angle_y_range[1]) * torch.rand(1,1) + angle_y_range[1]
-    x, y = Functional.xy_coordinate_grids(P, PIX_SPACING)
-    phase_mask_func = PhaseTilt(K, angle_x, angle_y).phase
-    phase_mask = phase_mask_func(x, y).unsqueeze(0)
-    return phase_mask
-
 def gen_fresnel_mask_sets(num_planes, num_masks, focal_len_range, x_range, y_range, P, pix_spacing, K):
     phase_masks_list = torch.empty(0, num_masks, P, P)
     for i in range(num_planes):

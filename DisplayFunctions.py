@@ -9,94 +9,82 @@ Description:
 import torch
 from torch import nn
 import matplotlib.pyplot as plt
+import DigModels
+import copy
 
-def display_model(model: nn.Module, in_field: torch.Tensor, caption, noise: torch.Tensor = None):
+def model(model: DigModels.MPLC, input_field, caption, figsize=(3, 12), noise=None):
     """
-    Display phase masks (top row) and corresponding field intensities (bottom row),
-    with single shared colorbars per row.
+    Plots:
+      - phase masks for PhasePlane / PhysParamPhasePlane / PhaseParamPhasePlane
+      - field intensities after each plane
+
+    Creates one combined figure with 2 columns:
+        Left:  Phase mask (when available)
+        Right: Field intensity after plane
+
+    Adds a colorbar at the end of each row.
     """
+    num_planes = len(model.forward_seq)
 
-    device = in_field.device
-    field = in_field.clone().to(device)
+    fig, axes = plt.subplots(2,num_planes,figsize=(figsize[0] * num_planes, figsize[1]),squeeze=False)
+    fig.suptitle(caption)
 
-    num_masks = len(model.phase_masks)
-    num_fields = num_masks + 2  # input + after each mask + output
+    field = copy.deepcopy(input_field)
 
-    # Precompute global min/max for phase masks
-    pm_list = []
-    for phase_mask in model.phase_masks:
-        pm = phase_mask[0] if phase_mask.dim() == 3 else phase_mask
-        pm_list.append(pm.detach().cpu().numpy())
+    ax_mask = axes[0, 0]
+    ax_mask.axis("off")
 
-    if len(pm_list) > 0:
-        pm_min = min(pm.min() for pm in pm_list)
-        pm_max = max(pm.max() for pm in pm_list)
-    else:
-        pm_min, pm_max = 0, 1
+    phase_im = None  # will keep the last phase image for colorbar
 
-    # Precompute global min/max for intensities
-    fields = []
-    fields.append(("Input Field", field))
+    for i, plane in enumerate(model.forward_seq):
+        ax_mask = axes[0, i]
 
-    # propagate through masks
-    tmp_field = field.clone()
-    for i in range(num_masks):
-        tmp_field = model.prop_step(tmp_field, i-1, i)
-        fields.append((f"After Mask {i+1}", tmp_field))
-        
-    # output 
-    tmp_field = model.prop_step(tmp_field, num_masks - 1, num_masks)
-    output_field = tmp_field + noise.to(device) if noise is not None else tmp_field
-    fields.append(("Output Field", output_field))
+        # ---- PHASE MASK ----
+        if isinstance(plane, (DigModels.PhasePlane,
+                              DigModels.PhysParamPhasePlane,
+                              DigModels.PhaseParamPhasePlane)):
+            phase = (plane.phase_masks).detach().cpu().numpy()
+            if phase.ndim == 3:
+                phase = phase[0]
 
-    intensity_list = []
-    for _, fld in fields:
-        if fld.dim() == 3:
-            fld = fld[0]
-        intensity = abs(fld.detach().cpu().numpy()) ** 2
-        intensity_list.append(intensity)
+            phase_im = ax_mask.imshow(phase, cmap='twilight')
+            ax_mask.set_title(f"Plane {i}: Phase Mask")
 
-    inten_min = min(I.min() for I in intensity_list)
-    inten_max = max(I.max() for I in intensity_list)
+        elif isinstance(plane, (DigModels.ParamMirror, DigModels.Mirror)):
+            mask = plane.gen_mirror_mask(field.wave_number)
+            phase_im = ax_mask.imshow(mask.detach().cpu().numpy(), cmap='twilight')
+            ax_mask.set_title(f"Plane {i}: Phase Mask")
+        else:
+            ax_mask.axis("off")
 
-    # Create figure
-    fig, axes = plt.subplots(
-        2, num_fields,
-        figsize=(3 * num_fields, 7),
-        constrained_layout=True
-    )
-    fig.suptitle(caption, fontsize=16)
-    # ------------------ TOP ROW: PHASE MASKS -------------------
-    total_slots = num_fields
-    start_col = (total_slots - num_masks) // 2
+        # ---- PROPAGATE ----
+        field = plane(field)
 
-    # Empty axes first
-    for ax in axes[0]:
-        ax.axis('off')
+        # ---- INTENSITY ----
+        ax_field = axes[1, i]
+        intensity = torch.abs(field.field)**2
+        if noise is not None:
+            intensity += noise
+        if intensity.ndim == 3:
+            intensity = intensity[0]
 
-    # Draw masks
-    for i, pm in enumerate(pm_list):
-        ax = axes[0, start_col + i]
-        im_top = ax.imshow(pm, cmap='twilight', vmin=pm_min, vmax=pm_max)
-        ax.set_title(f"Phase Mask {i+1}", fontsize=12)
-        ax.axis('off')
+        im_intensity = ax_field.imshow(intensity.detach().cpu().numpy(), cmap='inferno')
+        ax_field.set_title(f"Intensity After Plane {i}")
 
-    # Shared colorbar for phase masks
-    fig.colorbar(im_top, ax=axes[0].tolist(), fraction=0.046, pad=0.04)
+        for ax in (ax_mask, ax_field):
+            ax.set_xticks([])
+            ax.set_yticks([])
 
-    # ------------------ BOTTOM ROW: INTENSITIES -------------------
-    for idx, (title, fld) in enumerate(fields):
-        if fld.dim() == 3:
-            fld = fld[0]
-        intensity = abs(fld.detach().cpu().numpy()) ** 2
+    # ---------------------------------------------------------
+    # Add colorbars (one for each row)
+    # ---------------------------------------------------------
 
-        ax = axes[1, idx]
-        im_bottom = ax.imshow(intensity, cmap='inferno', vmin=inten_min, vmax=inten_max)
-        ax.set_title(title, fontsize=12)
-        ax.axis('off')
+    # ---- Phase mask colorbar (top row) ----
+    if phase_im is not None:
+        fig.colorbar(phase_im,ax=axes[0, :],fraction=0.015,pad=0.02)
 
-    # Shared colorbar for intensities
-    fig.colorbar(im_bottom, ax=axes[1].tolist(), fraction=0.046, pad=0.04)
+    # ---- Intensity colorbar (bottom row) ----
+    fig.colorbar(im_intensity,ax=axes[1, :],fraction=0.015,pad=0.02)
 
 def display_bi_model(model: nn.Module, in_field: torch.Tensor, caption, noise: torch.Tensor = None):
     model(in_field, display_steps=True)
@@ -124,60 +112,43 @@ def display_aberration(aberration: torch.Tensor):
     plt.colorbar(im)
 
 def display_parameter_comparison(guess_model: nn.Module, real_model:nn.Module):
-    for guess_named_params, real_named_params in zip(guess_model.named_parameters(), real_model.named_parameters()):
-        guess_names, guess_params = guess_named_params
-        real_names, real_params = real_named_params
-        if guess_params.requires_grad:
-            for i in range(len(guess_params)):
-                print("Parameter:", guess_names, i," | Difference to real model", abs(float(guess_params[i].data) - float(real_params[i].data)))
+    for guess_named_param, real_named_param in zip(guess_model.named_parameters(), real_model.named_parameters()):
+        guess_name, guess_param = guess_named_param
+        real_name, real_param = real_named_param
+        if guess_param.requires_grad:
+            print("Parameter:", guess_name," | Difference to real model", abs(float(guess_param.data) - float(real_param.data)))
 
 def display_parameter_evolutions(param_names: list, guess_param_arrays: list, real_param_arrays: list):
-    """
-    Plot the evolution of parameters for guess and real models on one figure.
-    Parameters of the form 'type.name' are grouped into subplots by 'type'.
-    """
 
-    # ---- Determine unique types ----
-    types = []
-    param_to_type = {}
-    for name in param_names:
-        type_ = name.split(".")[0]
-        param_to_type[name] = type_
-        if type_ not in types:
-            types.append(type_)
-
-    # ---- Create subplots, one per type ----
-    fig, axes = plt.subplots(len(types), 1, figsize=(10, 4 * len(types)), sharex=True)
-    
-    # Ensure axes is iterable even if there's only one
-    if len(types) == 1:
-        axes = [axes]
-
-    # Map type to axis
-    type_to_ax = {t: ax for t, ax in zip(types, axes)}
+    fig, axes = plt.subplots(5, 1, figsize=(10, 4 * 5), sharex=True)
 
     # ---- Plot parameters ----
     for idx, name in enumerate(param_names):
-        type_ = param_to_type[name]
-        ax = type_to_ax[type_]
-
-        # Extract evolution across epochs
+        # Extract evolution accross epochs.
         guess_params = [params[idx] for params in guess_param_arrays]
         real_params  = [params[idx] for params in real_param_arrays]
-
-        ax.plot(guess_params, label=f"Guess {name}")
-        ax.plot(real_params, label=f"Real {name}")
-
-    # ---- Format each subplot ----
-    for t, ax in type_to_ax.items():
-        ax.set_title(f"Parameter Group: {t}")
-        ax.set_ylabel("Parameter value")
-        ax.grid(True)
-        ax.legend(fontsize=5)
+        if name.endswith("axial_pos"):
+            plot_type(guess_params, real_params, name, "axial_pos", axes[0])
+        elif name.endswith("x_tilt"):
+            plot_type(guess_params, real_params, name, "tilt_x", axes[1])
+        elif name.endswith("y_tilt"):
+            plot_type(guess_params, real_params, name, "tilt_y", axes[2])
+        elif name.endswith("a_1"):
+            plot_type(guess_params, real_params, name, "a_1", axes[3])
+        elif name.endswith("a_2"):
+            plot_type(guess_params, real_params, name, "a_2", axes[4])
 
     axes[-1].set_xlabel("Epoch")
 
     plt.tight_layout()
+
+def plot_type(guess_params, real_params, name, type_, ax):
+    ax.plot(guess_params, label=f"Guess {name}")
+    ax.plot(real_params, label=f"Real {name}")
+    ax.set_title(f"Parameter Group: {type_}")
+    ax.set_ylabel("Parameter value")
+    ax.grid(True)
+    ax.legend(fontsize=5)
 
 def display_complex_field(field):
     device = field.device
