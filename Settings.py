@@ -2,8 +2,8 @@
 um = 1e-6
 
 # Machine learning
-EPOCHS = 200                                           # Number of EPOCHS.
-phase_mask_epochs = 200                                 # Number of epochs for learning phase masks
+EPOCHS = 300                                          # Number of EPOCHS.
+phase_mask_epochs = 300                                 # Number of epochs for learning phase masks
 early_stopping = EPOCHS                               # Number of previous loss values the current loss value must be greater than for the optimization to stop.
 phase_learn_early_stopping = phase_mask_epochs
 num_masks = 50                                        # The number of phase masks on each plane used to train the model.

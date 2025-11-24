@@ -62,8 +62,15 @@ for i in range(num_planes):
     real_planes.append(DigModels.PhysParamPhasePlane(P, pix_spacing, real_axial[i], real_tilt_x[i], real_tilt_y[i], real_a_1[i], real_a_2[i], z_const, physical_phase_masks[i], device))
     phase_designer_planes.append(DigModels.PhaseParamPhasePlane(P, pix_spacing, guess_axial[i], guess_tilt_x[i], guess_tilt_y[i], guess_a_1[i], guess_a_2[i], z_const, training_phase_masks[i], device))
 
+# # Generate Mono-directional MPLC Planes
+if model_type == "mono":
+    # Output Plane
+    guess_planes.append(DigModels.PhysParamPlane(P, pix_spacing, guess_axial[-1], guess_tilt_x[-1], guess_tilt_y[-1]))
+    real_planes.append(DigModels.PhysParamPlane(P, pix_spacing, real_axial[-1], real_tilt_x[-1], real_tilt_y[-1]))
+    phase_designer_planes.append(DigModels.Element(P, pix_spacing, guess_axial[-1], guess_tilt_x[-1], guess_tilt_y[-1]))
+
 # # Generate Bi-directional MPLC Planes
-if model_type == "bi":
+elif model_type == "bi":
     # Mirrors
     guess_planes.append(DigModels.ParamMirror(P, pix_spacing, guess_axial[-1], guess_tilt_x[-1], guess_tilt_y[-1], guess_mirror_tilt_x, guess_mirror_tilt_y, device))
     real_planes.append(DigModels.ParamMirror(P, pix_spacing, real_axial[-1], real_tilt_x[-1], real_tilt_y[-1], real_mirror_tilt_x, real_mirror_tilt_y, device))
@@ -89,22 +96,15 @@ optim_phase_optimizer = torch.optim.Adam(optim_phase_designer.parameters(), lr=l
 learning_rates = DigModels.find_learning_rates(optim_guess_model, lr_xy, lr_z, lr_ab, lr_mirror)
 optimizer = torch.optim.Adam(learning_rates)
 
-# # Generate Mono-directional MPLC Planes
-if model_type == "mono":
-    # Output Plane
-    guess_planes.append(DigModels.PhysParamPlane(P, pix_spacing, guess_axial[-1], guess_tilt_x[-1], guess_tilt_y[-1]))
-    real_planes.append(DigModels.PhysParamPlane(P, pix_spacing, real_axial[-1], real_tilt_x[-1], real_tilt_y[-1]))
-    phase_designer_planes.append(DigModels.Element(P, pix_spacing, guess_axial[-1], guess_tilt_x[-1], guess_tilt_y[-1]))
-
 # Generate input fields for physical parameter training.
 gauss = InputFields.gen_gauss(gauss_std, gauss_offset, P, pix_spacing).to(device) # for physical parameter training.
-gaussian = InputFields.Field(gauss, P, pix_spacing, K, device)
+gaussian = InputFields.Field(gauss, P, pix_spacing, K)
 
 # Generate inputs and outputs for phase training
 speckle_mode_tensors = InputFields.gen_speckle_input_set(P, num_speckle_modes).to(device) # for phase mask training.
-speckle_modes = InputFields.Field(speckle_mode_tensors, P, pix_spacing, K, device)
+speckle_modes = InputFields.Field(speckle_mode_tensors, P, pix_spacing, K)
 target_out = InputFields.gen_gaussian_output_set(num_speckle_modes, gauss_out_std, P, pix_spacing).to(device)
-target_out = InputFields.Field(target_out, P, pix_spacing, K, device)
+target_out = InputFields.Field(target_out, P, pix_spacing, K)
 
 # Create object that generates noise masks for the real model output.
 noise_generator = Masks.RandomNoiseGenerator(noise_std, (num_masks, P, P))
@@ -134,7 +134,7 @@ noise = noise_set[visualise_mode].to(device)
 
 # Phase mask learning results
 disp.display_tensor(abs(target_out.field[visualise_mode])**2, "Target Outputs")
-speckle_mode =  InputFields.Field(speckle_mode_tensors[visualise_mode], P, pix_spacing, K, device)
+speckle_mode =  InputFields.Field(speckle_mode_tensors[visualise_mode], P, pix_spacing, K)
 disp.model(phase_designer, speckle_mode, "Digital Model Output (with initial physical parameters)")
 disp.model(optim_phase_designer, speckle_mode, "Digital Model Output (with optimised physical parameters)")
 disp.model(unoptim_real_model, speckle_mode, "Unoptimised Physical Parameter Phase Masks on the Real Model", noise=noise)

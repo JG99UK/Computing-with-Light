@@ -55,20 +55,19 @@ def gen_speckle_input_set(P, N) -> torch.Tensor:
     return speckle_modes
 
 class Field:
-    def __init__(self, field, pix_width, pix_spacing, wave_number, device, z=0, x_tilt=0, y_tilt=0):
+    def __init__(self, field, pix_width, pix_spacing, wave_number, z=0, x_tilt=0, y_tilt=0):
         self.pix_width = pix_width
         self.pix_spacing = pix_spacing
         self.wave_number = wave_number
-        self.device = device
         self.field = field
         self.z = z
         self.x_tilt = x_tilt
         self.y_tilt = y_tilt
         x_grid, y_grid = Functional.xy_coordinate_grids(pix_width, pix_spacing)
-        self.x_grid, self.y_grid = x_grid.to(device), y_grid.to(device)
+        self.x_grid, self.y_grid = x_grid.to(field.device), y_grid.to(field.device)
         kx_grid, ky_grid = Functional.kxky_coordinate_grids(pix_width, pix_spacing)
-        self.kx_grid, self.ky_grid = kx_grid.to(device), ky_grid.to(device) 
-        self.kz_grid = torch.sqrt(wave_number**2 - self.kx_grid**2 - self.ky_grid ** 2).to(device)
+        self.kx_grid, self.ky_grid = kx_grid.to(field.device), ky_grid.to(field.device) 
+        self.kz_grid = torch.sqrt(wave_number**2 - self.kx_grid**2 - self.ky_grid ** 2).to(field.device)
 
     def gen_linear_phase_ramp(self, angle_x, angle_y):
         return (self.wave_number * (self.x_grid * torch.sin(angle_x) + self.y_grid * torch.sin(angle_y))) % (2 * torch.pi)
@@ -81,8 +80,8 @@ class Field:
         field = torch.exp(1j * phase_tilts) * field  # Align field to where the plane is offset laterally.
         field = fftshift(ifft2(ifftshift(field))) # Converts k-space field back to real-space.
 
-        return Field(field, self.pix_width, self.pix_spacing, self.wave_number, self.device, z=new_z, x_tilt=new_x_tilt, y_tilt=new_y_tilt)
+        return Field(field, self.pix_width, self.pix_spacing, self.wave_number, z=new_z, x_tilt=new_x_tilt, y_tilt=new_y_tilt)
 
     def mask_phases(self, phase_masks):
         field = torch.exp(1j * (phase_masks)) * self.field # Apply phase mask and aberration
-        return Field(field, self.pix_width, self.pix_spacing, self.wave_number, self.device, self.z, self.x_tilt, self.y_tilt)
+        return Field(field, self.pix_width, self.pix_spacing, self.wave_number, self.z, self.x_tilt, self.y_tilt)
