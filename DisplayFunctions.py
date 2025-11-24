@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import DigModels
 import copy
 
-def model(model: DigModels.MPLC, input_field, caption, figsize=(3, 12), noise=None):
+def model(model: DigModels.System, input_field, caption, figsize=(3, 12), noise=None):
     """
     Plots:
       - phase masks for PhasePlane / PhysParamPhasePlane / PhaseParamPhasePlane
@@ -24,7 +24,7 @@ def model(model: DigModels.MPLC, input_field, caption, figsize=(3, 12), noise=No
 
     Adds a colorbar at the end of each row.
     """
-    num_planes = len(model.forward_seq)
+    num_planes = len(model.planes)
 
     fig, axes = plt.subplots(2,num_planes,figsize=(figsize[0] * num_planes, figsize[1]),squeeze=False)
     fig.suptitle(caption)
@@ -36,7 +36,7 @@ def model(model: DigModels.MPLC, input_field, caption, figsize=(3, 12), noise=No
 
     phase_im = None  # will keep the last phase image for colorbar
 
-    for i, plane in enumerate(model.forward_seq):
+    for i, plane in enumerate(model.planes):
         ax_mask = axes[0, i]
 
         # ---- PHASE MASK ----

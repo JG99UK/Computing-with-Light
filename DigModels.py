@@ -10,7 +10,7 @@ from torch import nn
 import Functional
 import Masks
 
-class Plane(nn.Module):
+class Element(nn.Module):
     def __init__(self, pix_width, pix_spacing, axial_pos, x_tilt, y_tilt):
         super().__init__()
         self.pix_width = pix_width
@@ -23,7 +23,7 @@ class Plane(nn.Module):
         field = field.propagate(self.x_tilt, self.y_tilt, self.axial_pos)
         return field
 
-class PhasePlane(Plane):
+class PhasePlane(Element):
     def __init__(self, pix_width, pix_spacing, axial_pos, x_tilt, y_tilt, a_1, a_2, z_const, phase_masks, device):
         super().__init__(pix_width, pix_spacing, axial_pos, x_tilt, y_tilt)
         self.a_1 = a_1
@@ -48,14 +48,14 @@ class PhasePlane(Plane):
         field = field.mask_phases(combined_phase_mask)
         return field
 
-class PhysParamPlane(Plane):
+class PhysParamPlane(Element):
     def __init__(self, pix_width, pix_spacing, axial_pos, x_tilt, y_tilt):
         super().__init__(pix_width, pix_spacing, axial_pos, x_tilt, y_tilt)
         self.x_tilt = nn.Parameter(x_tilt)
         self.y_tilt = nn.Parameter(y_tilt)
         self.axial_pos = nn.Parameter(axial_pos)
     
-class Mirror(Plane):
+class Mirror(Element):
     def __init__(self, pix_width, pix_spacing, axial_pos, x_tilt, y_tilt, mirror_tilt_x, mirror_tilt_y, device):
         super().__init__(pix_width, pix_spacing, axial_pos, x_tilt, y_tilt)
         self.mirror_tilt_x = mirror_tilt_x
@@ -95,42 +95,48 @@ class PhaseParamPhasePlane(PhasePlane):
         super().__init__(pix_width, pix_spacing, axial_pos, x_tilt, y_tilt, a_1, a_2, z_const, phase_masks, device)
         self.phase_masks = nn.Parameter(phase_masks)
 
-class MPLC(nn.Module):
+class System(nn.Module):
     def __init__(self, planes) -> None:
         super().__init__()
-        self.forward_seq = []
         self.planes = nn.ModuleList(planes)
-        for i in range(len(self.planes)):
-            self.forward_seq.append(self.planes[i])
 
     def forward(self, field):
-        for plane in self.forward_seq:
+        for plane in self.planes:
             field = plane(field)
         return field
-    
-class BiMPLC(MPLC):
-    def __init__(self, planes):
-        super().__init__(planes)
-        # Generate the order in which the planes are applied for bi directional.
-        for i in range(len(self.planes)-2, -1, -1):
-            self.forward_seq.append(self.planes[i])
 
-def transfer_phase_masks(transfer_from: MPLC, transfer_to: MPLC):
+def transfer_phase_masks(transfer_from: System, transfer_to: System):
     """Transfers learned phase masks from phase designer to real model."""
     for i, from_plane in enumerate(transfer_from.planes):
         if isinstance(transfer_to.planes[i], (PhasePlane, PhaseParamPhasePlane)):
             transfer_to.planes[i].phase_masks = from_plane.phase_masks
 
-def transfer_physical_params(transfer_from: MPLC, transfer_to: MPLC):
+def transfer_physical_params(transfer_from: System, transfer_to: System):
     """Transfers learned physical parameters from guess model to phase designer."""
     for i, from_plane in enumerate(transfer_from.planes):
-        if isinstance(transfer_to.planes[i], (Plane, PhysParamPlane)):
+        if isinstance(transfer_to.planes[i], (Element, PhysParamPlane)):
             transfer_to.planes[i].axial_pos = from_plane.axial_pos
             transfer_to.planes[i].x_tilt = from_plane.x_tilt
             transfer_to.planes[i].y_tilt = from_plane.y_tilt
         if isinstance(transfer_to.planes[i], (PhasePlane, PhaseParamPhasePlane)):
             transfer_to.planes[i].a_1 = from_plane.a_1
             transfer_to.planes[i].a_2 = from_plane.a_2
-        if isinstance(transfer_to.planes[i], (ParamMirror)):
+        if isinstance(transfer_to.planes[i], (ParamMirror, Mirror)):
             transfer_to.planes[i].mirror_tilt_x = from_plane.mirror_tilt_x
             transfer_to.planes[i].mirror_tilt_y = from_plane.mirror_tilt_y
+        
+def find_learning_rates(model, lr_xy, lr_z, lr_ab, lr_mirror): ###FIX THIS
+    learning_rates = []
+    for name, param in model.named_parameters():
+        if name.endswith("x_tilt") or name.endswith("y_tilt"):
+            lr = lr_xy
+        elif name.endswith("axial_pos"):
+            lr = lr_z
+        elif name.endswith("a_1") or name.endswith("a_2"):
+            lr = lr_ab
+        elif name.endswith("mirror_tilt_x") or name.endswith("mirror_tilt_y"):
+            lr = lr_mirror
+        else:
+            raise AttributeError("Unrecognised model attribute")
+        learning_rates.append({'params': param, 'lr': lr})
+    return learning_rates
